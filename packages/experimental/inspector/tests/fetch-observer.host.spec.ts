@@ -265,17 +265,37 @@ describe('full fetch observer', () => {
     })).toThrow('globalThis.fetch is unavailable')
   })
 
-  it('rejects an accessor fetch property', () => {
-    const nativeFetch = globalThis.fetch
-    Object.defineProperty(globalThis, 'fetch', {
-      configurable: true,
-      get: () => nativeFetch,
-    })
-    expect(() => installFetchObserver({ publish: vi.fn() }, {
-      maxRequestBodyBytes: 1,
-      maxResponseBodyBytes: 1,
-      maxChunkBytes: 1,
-    })).toThrow('globalThis.fetch is an accessor')
+  it('wraps a configurable accessor fetch property and restores its descriptor', async () => {
+    const records: InspectorRecordInput[] = []
+    const native = vi.fn(() => Promise.resolve(new Response('observed')))
+    const originalGet = (): typeof fetch => native
+    const setter = vi.fn()
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, enumerable: false, get: originalGet, set: setter })
+    observer = installFetchObserver({
+      publish(topic: string, payload: InspectorJsonValue, monotonicMs = performance.now()) {
+        records.push({ topic, payload, monotonicMs })
+      },
+    }, { maxRequestBodyBytes: 1_024, maxResponseBodyBytes: 1_024, maxChunkBytes: 4 })
+
+    const response = await fetch('https://example.test/accessor')
+    expect(await response.text()).toBe('observed')
+    await vi.waitFor(() => { expect(records.some(record => record.topic === 'fetch/end')).toBe(true) })
+    // The realm's own setter still receives later assignments.
+    const replacement = vi.fn<typeof fetch>()
+    globalThis.fetch = replacement
+    expect(setter).toHaveBeenCalledWith(replacement)
+    expect(await (await fetch('https://example.test/still-observed')).text()).toBe('observed')
+
+    await observer.stop()
+    expect(globalThis.fetch).toBe(native)
+    const restored: {
+      get?: () => typeof fetch
+      set?: (value: typeof fetch) => void
+      enumerable?: boolean
+    } | undefined = Object.getOwnPropertyDescriptor(globalThis, 'fetch')
+    expect(restored?.get).toBe(originalGet)
+    expect(restored?.set).toBe(setter)
+    expect(restored?.enumerable).toBe(false)
   })
 
   it('contains publisher failures from asynchronous body completion', async () => {

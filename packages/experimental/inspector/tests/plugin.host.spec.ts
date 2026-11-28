@@ -168,13 +168,9 @@ describe('experimental Inspector Host plugin', () => {
   it('closes the Worker when fetch capture installation fails', async () => {
     const port = await availablePort()
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch')
-    const nativeFetch = globalThis.fetch
-    Object.defineProperty(globalThis, 'fetch', {
-      configurable: true,
-      get: () => nativeFetch,
-    })
+    Object.defineProperty(globalThis, 'fetch', { value: undefined, writable: true, configurable: true })
     try {
-      await expect(startInspector({ port })).rejects.toThrow('globalThis.fetch is an accessor')
+      await expect(startInspector({ port })).rejects.toThrow('globalThis.fetch is unavailable')
     } finally {
       if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'fetch')
       else Object.defineProperty(globalThis, 'fetch', descriptor)

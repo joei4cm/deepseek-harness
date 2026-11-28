@@ -29,6 +29,11 @@ interface CaptureOutcome {
   readonly captureError?: string
 }
 
+/** One `globalThis.fetch` descriptor, with `get` read as a stored function rather than a method slot. */
+interface DescriptorGetter {
+  readonly get?: (() => unknown) | undefined
+}
+
 /** Active global fetch wrapper. */
 export interface FetchObserver {
   /** Restore the prior fetch implementation, cancel clone readers, and await their settlement. */
@@ -37,6 +42,9 @@ export interface FetchObserver {
 
 /**
  * Install full fetch capture for every later call through `globalThis.fetch`.
+ * A configurable accessor property (a WebIDL realm such as an Electron
+ * renderer) is wrapped behind its own descriptor shape rather than rejected;
+ * an accessor that cannot be reconfigured still fails the property definition.
  * @param publisher - Host source that receives fetch lifecycle records.
  * @param options - Per-body capture limits.
  * @returns The owner that stops capture and awaits pending body readers.
@@ -48,9 +56,6 @@ export function installFetchObserver(
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch')
   const original = globalThis.fetch
   if (typeof original !== 'function') throw new Error('inspector: globalThis.fetch is unavailable')
-  if (descriptor !== undefined && !('value' in descriptor)) {
-    throw new Error('inspector: globalThis.fetch is an accessor and cannot be observed safely')
-  }
 
   const controller = new AbortController()
   const pending = new Set<Promise<void>>()
@@ -150,9 +155,19 @@ export function installFetchObserver(
 
   Object.defineProperty(observedFetch, 'name', { value: original.name, configurable: true })
   Object.defineProperty(observedFetch, 'length', { value: original.length, configurable: true })
-  Object.defineProperty(globalThis, 'fetch', descriptor === undefined
-    ? { value: observedFetch, writable: true, configurable: true }
-    : { ...descriptor, value: observedFetch })
+  let observedDescriptor: PropertyDescriptor
+  let installedGet: (() => typeof fetch) | undefined
+  if (descriptor === undefined) {
+    observedDescriptor = { value: observedFetch, writable: true, configurable: true }
+  } else if ('value' in descriptor) {
+    observedDescriptor = { ...descriptor, value: observedFetch }
+  } else {
+    // WebIDL realms can expose `fetch` behind a getter; keep the descriptor's
+    // setter, enumerability, and configurability intact around the wrap.
+    installedGet = () => observedFetch
+    observedDescriptor = { ...descriptor, get: installedGet }
+  }
+  Object.defineProperty(globalThis, 'fetch', observedDescriptor)
 
   let stopped: Promise<void> | undefined
   return {
@@ -160,7 +175,10 @@ export function installFetchObserver(
       if (stopped !== undefined) return stopped
       stopped = (async () => {
         const current = Object.getOwnPropertyDescriptor(globalThis, 'fetch')
-        if (current !== undefined && 'value' in current && current.value === observedFetch) {
+        const stillOurs = current !== undefined
+          && (current.value === observedFetch
+            || (installedGet !== undefined && (current as DescriptorGetter).get === installedGet))
+        if (stillOurs) {
           if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'fetch')
           else Object.defineProperty(globalThis, 'fetch', descriptor)
         }
