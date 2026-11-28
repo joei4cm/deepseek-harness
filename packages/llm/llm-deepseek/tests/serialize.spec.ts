@@ -58,6 +58,42 @@ describe('Messages request conversion', () => {
     ])
   })
 
+  it.each([
+    [{ type: 'reasoning', text: 'interrupted before any output' }],
+    [{ type: 'reasoning', text: 'interrupted after empty text' }, { type: 'text', text: '' }],
+  ] satisfies ContentBlock[][])('omits an assistant turn left with only thinking blocks %#', (...content) => {
+    const history = [user(), assistant(content), user()]
+    const saved = JSON.stringify(history)
+    expect(body(history).messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'hello' }, { type: 'text', text: 'hello' }] }])
+    expect(JSON.stringify(history)).toBe(saved)
+  })
+
+  it('keeps thinking beside text or tool calls from an interrupted turn', () => {
+    const thinking: ContentBlock = { type: 'reasoning', text: 'partial thought' }
+    expect(body([user(), assistant([thinking, { type: 'text', text: 'partial answer' }]), user('continue')]).messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: 'partial thought' }, { type: 'text', text: 'partial answer' }] },
+      { role: 'user', content: [{ type: 'text', text: 'continue' }] },
+    ])
+    expect(body([user(), assistant([thinking, call()]), result()]).messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'hello' }] },
+      { role: 'assistant', content: [{ type: 'thinking', thinking: 'partial thought' }, { type: 'tool_use', id: 'a', name: 'read', input: { path: 'a' } }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'result' }], is_error: false }] },
+    ])
+  })
+
+  it('does not flush a system update at an omitted thinking-only assistant message', () => {
+    const request = nativeBody([
+      user(), createSystemMessage('updated'), assistant([{ type: 'reasoning', text: 'interrupted' }]),
+      user(), assistant([{ type: 'text', text: 'answer' }]),
+    ])
+    expect(request.messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'hello' }, { type: 'text', text: 'hello' }] },
+      { role: 'system', content: [{ type: 'text', text: 'updated' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'answer' }] },
+    ])
+  })
+
   it('rejects unknown plugin content without interpreting its payload', () => {
     expect(() => body([createUserMessage({ source: { kind: 'user' }, content: [
       { type: 'plugin:text', text: 'opaque' } as never,
@@ -390,7 +426,7 @@ describe('Messages request conversion', () => {
     const source = { provider: 'deepseek-official', model: MODEL, replayState: replayState(MODEL, [{ type: 'reasoning', signature: 'signed' }, { type: 'text' }]) }
     const message = createAssistantMessage({ content, source })
     expect(body([user(), message, user()]).messages[1]?.content).toEqual([{ type: 'thinking', thinking: '', signature: 'signed' }, { type: 'text', text: 'answer' }])
-    expect(body([assistant([{ type: 'reasoning', text: 'foreign thought' }])]).messages[0]?.content).toEqual([{ type: 'thinking', thinking: 'foreign thought' }])
+    expect(body([assistant([{ type: 'reasoning', text: 'foreign thought' }, { type: 'text', text: 'answer' }])]).messages[0]?.content).toEqual([{ type: 'thinking', thinking: 'foreign thought' }, { type: 'text', text: 'answer' }])
     expect(readReplay(message, 'different-model')).toBeUndefined()
     expect(readReplay(user(), MODEL)).toBeUndefined()
   })
@@ -408,11 +444,11 @@ describe('Messages request conversion', () => {
     { response: { kind: 'deepseek-messages', version: 1, model: MODEL }, blocks: [{ type: 'tool-call' }] },
     { response: { kind: 'deepseek-messages', version: 1, model: MODEL }, blocks: [{ type: 'reasoning', signature: 3 }] },
   ].map(state => ({ state })))('degrades unusable replay state with a diagnostic %#', ({ state }) => {
-    const message = createAssistantMessage({ content: [{ type: 'reasoning', text: 'think' }], source: { provider: 'deepseek-official', model: MODEL, replayState: state } })
+    const message = createAssistantMessage({ content: [{ type: 'reasoning', text: 'think' }, { type: 'text', text: 'answer' }], source: { provider: 'deepseek-official', model: MODEL, replayState: state } })
     const onDegrade = vi.fn()
     expect(readReplay(message, MODEL, onDegrade)).toBeUndefined()
     expect(onDegrade).toHaveBeenCalledExactlyOnceWith(expect.any(String))
-    expect(body([message]).messages[0]?.content).toEqual([{ type: 'thinking', thinking: 'think' }])
+    expect(body([message]).messages[0]?.content).toEqual([{ type: 'thinking', thinking: 'think' }, { type: 'text', text: 'answer' }])
   })
 
   it.each([MODEL, 'different-model'])('keeps durable content when replay degrades for %s', async (model) => {
