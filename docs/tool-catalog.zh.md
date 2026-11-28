@@ -1960,12 +1960,17 @@ create、edit、pause 和 resume 要求直接来自人类的根权限；complete
     },
     "target": {
       "type": "string",
-      "description": "Omit to retain the destination and its creation settings. Providing target replaces them; new_once reserves a different Session. New targets capture this Session's working directory and preset. Choices are the same as schedule_create.",
+      "description": "Omit to retain the destination and its creation settings. Providing target replaces them; session delivers to the existing session named by targetSessionId, new_once reserves a different Session. New targets capture this Session's working directory and preset.",
       "enum": [
         "this_session",
+        "session",
         "new_once",
         "new"
       ]
+    },
+    "targetSessionId": {
+      "type": "string",
+      "description": "Id of the existing session that receives each delivery; required when target is session."
     },
     "active": {
       "type": "boolean",

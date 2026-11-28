@@ -370,6 +370,59 @@ describe('Schedule model tools', () => {
     expect(test.createSession).not.toHaveBeenCalled()
   })
 
+  it('retargets a task to an existing Session named by id', async () => {
+    const test = await setup()
+    const task = await createTask(test)
+    const moved = await call(test, 'schedule_edit', {
+      id: task.id, action: 'update', target: 'session', targetSessionId: 'other-session',
+    })
+    expect(moved).toMatchObject({ target: { kind: 'session', sessionId: 'other-session' } })
+    expect(await stored(test, task.id)).toEqual(moved)
+  })
+
+  it.each([
+    {
+      input: 'a session target without a named Session', args: { action: 'update', target: 'session' },
+      error: { code: 'invalid_selector', message: 'the session target requires targetSessionId.' },
+    },
+    {
+      input: 'a blank named Session', args: { action: 'update', target: 'session', targetSessionId: '  ' },
+      error: { code: 'invalid_selector', message: 'the session target requires targetSessionId.' },
+    },
+    {
+      input: 'a named Session without the session target', args: { action: 'update', targetSessionId: 'other-session' },
+      error: { code: 'invalid_selector', message: 'targetSessionId applies only to the session target.' },
+    },
+    {
+      input: 'a named Session with another target', args: { action: 'update', target: 'new_once', targetSessionId: 'other-session' },
+      error: { code: 'invalid_selector', message: 'targetSessionId applies only to the session target.' },
+    },
+    { input: 'a delete that names a Session', args: { action: 'delete', targetSessionId: 'other-session' }, error: DELETE_ONLY },
+  ])('returns the input error for $input and keeps the task', async ({ args, error }) => {
+    const test = await setup()
+    const task = await createTask(test)
+    expect(await call(test, 'schedule_edit', { id: task.id, ...args })).toEqual(error)
+    expect(await stored(test, task.id)).toEqual(task)
+  })
+
+  it('describes the edit target choices for the model', async () => {
+    const test = await setup()
+    const schema = test.ctx.tools.getAll(test.agent).find(candidate => candidate.name === 'schedule_edit')
+    expect(schema?.parameters).toMatchObject({
+      properties: {
+        target: {
+          type: 'string',
+          enum: ['this_session', 'session', 'new_once', 'new'],
+          description: expect.stringContaining('session delivers to the existing session named by targetSessionId') as string,
+        },
+        targetSessionId: {
+          type: 'string',
+          description: expect.stringContaining('Id of the existing session that receives each delivery') as string,
+        },
+      },
+    })
+  })
+
   it('targets a new Session per delivery for new, omitting creation values the caller lacks', async () => {
     const test = await setupWithPreset()
     const task = await createTask(test, { target: 'new' })
@@ -410,7 +463,7 @@ describe('Schedule model tools', () => {
     expect((await test.service.list({})).total).toBe(0)
   })
 
-  it('rejects a target outside the model choices before the service runs', async () => {
+  it('rejects a target outside the create choices before the service runs', async () => {
     const test = await setup()
     const create = vi.spyOn(test.service, 'create')
     expect((await execute(test, 'schedule_create', { ...TASK, target: 'session' })).isError).toBe(true)

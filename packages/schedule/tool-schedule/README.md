@@ -44,6 +44,8 @@ One shared `tool:schedule` system-prompt section, shown while `schedule_create` 
 
 `target` selects the Session that receives each delivery: `this_session` delivers to the calling Session, `new_once` creates one Session at the first delivery and reuses it, and `new` creates a Session for every delivery. Omit it on edit to preserve the destination and settings. Supplying it replaces the destination; `new_once` reserves a different Session, and either creating target captures the editor's working directory and composed preset.
 
+`schedule_edit` also accepts the `session` target with `targetSessionId`, which moves a task to an existing Session named by its id and restores a binding that a previous edit replaced. The Host checks that the Session exists and does not belong to a delegated child. A `session` target without `targetSessionId`, and a `targetSessionId` without that target, are refused with `invalid_selector`.
+
 ### Minimal configuration
 
 ```yaml
@@ -140,7 +142,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 - **No tools without the Host service** — a composition that mounts this package without `ctx.schedule` leaves the plugin pending, so none of the four tools register.
 - **Every call needs a calling Agent** — a call dispatched without one returns `internal_error` rather than guessing a Session.
-- **Every tool reaches every Host task** — `schedule_list` returns tasks that other Sessions created, and `schedule_view` and `schedule_edit` read, change, and delete any task by id. The authorization sentence guides model behavior; the Host does not validate user intent or add ownership checks per Session. A preset whose agents must not manage Host tasks omits the row.
+- **Every tool reaches every Host task** — `schedule_list` returns tasks that other Sessions created, and `schedule_view` and `schedule_edit` read, change, and delete any task by id. The `session` target of `schedule_edit` names any existing Session, whichever Session created the task. The authorization sentence guides model behavior; the Host does not validate user intent or add ownership checks per Session. A preset whose agents must not manage Host tasks omits the row.
 - **Deletion does not retract a queued message** — a message that the Host already delivered stays in the target Session inbox after a `schedule_edit` delete.
 - **Task timing belongs to the Host** — the tools expose no clock source, delivery retry, or execution result; those limits are the service's.
 - **Every tool refuses a delegated caller** — each of the four tools reads the calling Agent's delegation depth before it calls the service and returns `{ code: 'subagent_session', message: 'A delegated subagent cannot use scheduled tasks.' }` when that depth is above zero. The guard lives in this package and reads `delegationDepthOf` from `@deepseek-ai/dsh-subagent`, the same accounting the delegation cap enforces, so it holds under any preset that mounts the tools.

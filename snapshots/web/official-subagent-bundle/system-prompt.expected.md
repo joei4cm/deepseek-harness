@@ -240,8 +240,10 @@ interface ToolArgsMap {
     prompt?: string;
     /** New recurrence in the schedule_create rrule format. */
     rrule?: string;
-    /** Omit to retain the destination and its creation settings. Providing target replaces them; new_once reserves a different Session. New targets capture this Session's working directory and preset. Choices are the same as schedule_create. */
-    target?: "this_session" | "new_once" | "new";
+    /** Omit to retain the destination and its creation settings. Providing target replaces them; session delivers to the existing session named by targetSessionId, new_once reserves a different Session. New targets capture this Session's working directory and preset. */
+    target?: "this_session" | "session" | "new_once" | "new";
+    /** Id of the existing session that receives each delivery; required when target is session. */
+    targetSessionId?: string;
     /** false pauses the task; true resumes only if its timing has a future occurrence. Otherwise provide a new rrule. */
     active?: boolean;
     /** updatedAt from the latest result that returned this task; if the task changed after that result, the result is schedule_conflict and nothing changes. */

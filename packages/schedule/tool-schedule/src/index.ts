@@ -233,6 +233,12 @@ const RRULE_HELP =
 
 const TARGET_CHOICES = ['this_session', 'new_once', 'new'] as const
 
+/** Target choices of `schedule_edit`, which can also name an existing Session. */
+const EDIT_TARGET_CHOICES = ['this_session', 'session', 'new_once', 'new'] as const
+
+/** Destination of one existing Session. */
+type SessionTargetRequest = Extract<ScheduleTargetRequest, { readonly kind: 'session' }>
+
 /**
  * Describe the target choices, naming the configured spacing of `new` deliveries when it exceeds the one-minute
  * spacing of every task.
@@ -255,7 +261,7 @@ function targetHelp(newSessionIntervalSeconds: number): string {
 }
 
 /** Edit parameters that only an update accepts. */
-const PATCH_FIELDS = ['title', 'prompt', 'rrule', 'target', 'active'] as const
+const PATCH_FIELDS = ['title', 'prompt', 'rrule', 'target', 'targetSessionId', 'active'] as const
 
 /** Deterministic model content for every canonical Schedule value. */
 function renderValue(_args: unknown, value: unknown): ContentBlock[] {
@@ -344,6 +350,31 @@ function targetFor(agent: Agent, target: typeof TARGET_CHOICES[number]): Schedul
       ...(agentPreset === undefined ? {} : { agentPreset }),
     },
   }
+}
+
+/**
+ * Resolve an edit target choice to a delivery destination.
+ *
+ * The `session` choice names an existing Session, which the Host service checks for existence and for delegated
+ * ownership before it stores the destination. Every other choice resolves as it does on creation.
+ * @param agent - Calling root Agent.
+ * @param target - Model target choice.
+ * @param sessionId - Existing Session named by the `session` choice.
+ * @returns Destination request for the Schedule service.
+ * @throws A {@link ScheduleInputError} when the `session` choice names no Session.
+ */
+function editTargetFor(
+  agent: Agent,
+  target: typeof EDIT_TARGET_CHOICES[number],
+  sessionId: string | undefined,
+): ScheduleTargetRequest {
+  if (target === 'session') {
+    if (sessionId === undefined || sessionId.trim() === '') {
+      throw new ScheduleInputError('invalid_selector', 'the session target requires targetSessionId.')
+    }
+    return { kind: 'session', sessionId: brandString<SessionTargetRequest['sessionId']>(sessionId) }
+  }
+  return targetFor(agent, target)
 }
 
 /**
@@ -448,9 +479,11 @@ function registerScheduleTools(ctx: Context): void {
       title: { type: 'string', description: TITLE_HELP },
       prompt: { type: 'string', description: 'New instruction delivered at each occurrence.' },
       rrule: { type: 'string', description: 'New recurrence in the schedule_create rrule format.' },
-      target: { type: 'string', enum: TARGET_CHOICES, description: 'Omit to retain the destination and its creation settings. '
-        + 'Providing target replaces them; new_once reserves a different Session. New targets capture this Session\'s '
-        + 'working directory and preset. Choices are the same as schedule_create.' },
+      target: { type: 'string', enum: EDIT_TARGET_CHOICES, description: 'Omit to retain the destination and its creation settings. '
+        + 'Providing target replaces them; session delivers to the existing session named by targetSessionId, '
+        + 'new_once reserves a different Session. New targets capture this Session\'s working directory and preset.' },
+      targetSessionId: { type: 'string', description: 'Id of the existing session that receives each delivery; '
+        + 'required when target is session.' },
       active: { type: 'boolean', description: 'false pauses the task; true resumes only if its timing has a future occurrence. '
         + 'Otherwise provide a new rrule.' },
       expectedUpdatedAt: {
@@ -471,11 +504,14 @@ function registerScheduleTools(ctx: Context): void {
           }
           request = { id, action: 'delete', ...expected }
         } else {
+          if (args.targetSessionId !== undefined && args.target !== 'session') {
+            throw new ScheduleInputError('invalid_selector', 'targetSessionId applies only to the session target.')
+          }
           const patch = {
             ...(args.title === undefined ? {} : { title: args.title }),
             ...(args.prompt === undefined ? {} : { prompt: args.prompt }),
             ...(args.rrule === undefined ? {} : { timing: { kind: 'rrule' as const, rrule: args.rrule } }),
-            ...(args.target === undefined ? {} : { target: targetFor(agent, args.target) }),
+            ...(args.target === undefined ? {} : { target: editTargetFor(agent, args.target, args.targetSessionId) }),
             ...(args.active === undefined ? {} : { active: args.active }),
           }
           if (Object.keys(patch).length === 0) {
