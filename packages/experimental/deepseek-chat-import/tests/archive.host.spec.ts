@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { ExportSourceError, openExportArchive } from '../src/archive.ts'
 import type { ExportArchive, ExportEntryInfo, ExportStreamHandler } from '../src/archive.ts'
 import {
-  damagedZip, duplicateNameZip, localCompressedSizeZip, localNameZip, misdeclaredZip,
+  damagedBombZip, damagedZip, duplicateNameZip, localCompressedSizeZip, localNameZip, misdeclaredZip, truncatedZip,
+  unknownMethodZip,
 } from './helpers/zip.ts'
 
 const LIMIT = 1024
@@ -159,9 +160,27 @@ describe('ExportArchive.stream', () => {
     }])
   })
 
+  it('stops inflating a bomb before its damaged tail and keeps streaming after it', async () => {
+    // The bomb's compressed bytes (~6 KiB of zeros) stay under this pass's
+    // 8 KiB limit but span several inflate steps; the damage sits in a later
+    // step, so stopping at the limit reports the size failure instead of
+    // decoding into the damage.
+    const bounded = 8 * 1024
+    const archive = await openExportArchive(damagedBombZip({
+      'manifest.json': strToU8('{"export_format_version":3}'),
+      'chat_sessions/b.json': strToU8('{"id":"b"}'),
+    }, 'chat_sessions/bomb.json', new Uint8Array(6 * 1024 * 1024), 16), bounded, live())
+    const record = await pass(archive)
+    expect(record.rejected).toEqual([{
+      name: 'chat_sessions/bomb.json', oversized: true,
+      message: `chat_sessions/bomb.json yields more than the ${bounded}-byte entry limit`,
+    }])
+    expect(decode(record.delivered.get('chat_sessions/b.json'))).toBe('{"id":"b"}')
+  })
+
   it('stops accumulating an entry that yields more bytes than it declares', async () => {
-    // The entry's compressed bytes span several archive slices, so its chunks
-    // keep arriving after the guard has reported the first one.
+    // The entry's compressed bytes span several inflate steps; once the guard
+    // reports the declared size crossed, the later steps are consumed, not inflated.
     const declared = LIMIT * 100
     const archive = await openExportArchive(
       misdeclaredZip({ 'chat_sessions/big.json': [incompressible(declared * 3), { level: 9 }] }, 'chat_sessions/big.json', declared),
@@ -182,6 +201,26 @@ describe('ExportArchive.stream', () => {
     const record = await pass(archive)
     expect(record.rejected).toEqual([{ name: 'chat_sessions/a.json', oversized: false, message: 'chat_sessions/a.json cannot be decompressed' }])
     expect(decode(record.delivered.get('chat_sessions/b.json'))).toBe('{"id":"b"}')
+  })
+
+  it('rejects an archive whose entry uses an unknown compression method', async () => {
+    // fflate reports the unknown method and then fails the stream start, so the
+    // pass maps the whole archive to unreadable-archive.
+    const archive = await openExportArchive(unknownMethodZip({
+      'manifest.json': strToU8('{"export_format_version":3}'),
+      'chat_sessions/a.json': strToU8('{"id":"a"}'),
+    }, 'chat_sessions/a.json'), LIMIT, live())
+    await expect(archive.stream(recorder().handler, live()))
+      .rejects.toThrow(new ExportSourceError('unreadable-archive', 'the uploaded file is not a readable ZIP archive'))
+  })
+
+  it('reports an entry whose deflate stream is truncated', async () => {
+    const archive = await openExportArchive(truncatedZip({
+      'manifest.json': strToU8('{"export_format_version":3}'),
+      'chat_sessions/a.json': strToU8('{"id":"a"}'),
+    }, 'chat_sessions/a.json'), LIMIT, live())
+    const record = await pass(archive)
+    expect(record.rejected).toEqual([{ name: 'chat_sessions/a.json', oversized: false, message: 'chat_sessions/a.json cannot be decompressed' }])
   })
 
   it('reports a damaged entry the archive ends on', async () => {
@@ -214,14 +253,18 @@ describe('ExportArchive.stream', () => {
   })
 
   it('delivers an empty entry as no bytes', async () => {
-    const archive = await openExportArchive(zipSync({ 'chat_sessions/empty.json': new Uint8Array(0) }), LIMIT, live())
+    const archive = await openExportArchive(zipSync({
+      'chat_sessions/empty.json': new Uint8Array(0),
+      'chat_sessions/stored-empty.json': [new Uint8Array(0), { level: 0 }],
+    }), LIMIT, live())
     const record = await pass(archive)
     expect([...record.delivered.get('chat_sessions/empty.json') ?? [1]]).toEqual([])
+    expect([...record.delivered.get('chat_sessions/stored-empty.json') ?? [1]]).toEqual([])
   })
 
   it('stops accumulating an entry that yields more than the limit', async () => {
     // The central directory declares 16 bytes; the deflated entry inflates to
-    // several times the limit, so the guard also sees chunks after its first report.
+    // several times the limit inside its first inflate step.
     const large = LIMIT * 256
     const archive = await openExportArchive(
       misdeclaredZip({ 'chat_sessions/big.json': [new Uint8Array(large * 4), { level: 9 }] }, 'chat_sessions/big.json', 16), large, live())

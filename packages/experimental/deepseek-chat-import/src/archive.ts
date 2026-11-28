@@ -5,8 +5,8 @@
  */
 
 import { setImmediate as nextTurn } from 'node:timers/promises'
-import { Unzip, UnzipInflate, unzip } from 'fflate'
-import type { FlateError, Unzipped, UnzipFile, UnzipFileInfo } from 'fflate'
+import { Inflate, Unzip, unzip } from 'fflate'
+import type { AsyncFlateStreamHandler, FlateError, Unzipped, UnzipDecoder, UnzipFile, UnzipFileInfo } from 'fflate'
 import type { DeepseekChatImportFailureReason } from './types.ts'
 
 /** One entry the archive directory lists. */
@@ -79,10 +79,12 @@ export interface ExportArchive {
    * `handler.select` accepts are inflated, one at a time; the pass waits for
    * each accepted entry to be handled and yields between archive chunks.
    *
-   * Inflation is synchronous, so one archive chunk's output is produced before
-   * the pass yields again. An entry that declares a small size but inflates
-   * past the per-entry limit keeps inflating until the entry ends: the limit
-   * then stops the bytes being kept, not the work being done.
+   * Deflated entries are inflated in bounded input steps: once an entry has
+   * yielded more than the per-entry limit or the size it declares, its
+   * remaining compressed bytes are consumed without further inflation, so the
+   * work an entry can cause stays near the limit no matter what sizes its
+   * headers declare. The entry is then reported to {@link
+   * ExportStreamHandler.reject} instead of being delivered.
    * @param handler - per-entry decision, consumption, and rejection report.
    * @param signal - cancellation, checked between chunks.
    * @returns completes after the last entry.
@@ -108,6 +110,27 @@ export interface ExportArchive {
 
 /** Bytes consumed from the archive before the pass yields to the event loop. */
 const SLICE_BYTES = 64 * 1024
+
+/**
+ * Largest compressed input handed to one entry's inflate step. An entry that
+ * declares a small size cannot make the pass inflate more than one step's
+ * expansion past the byte limit or the size it declares.
+ */
+const INFLATE_STEP_BYTES = 4 * 1024
+
+/**
+ * Serves one deflated entry's compressed bytes to the pass, which inflates
+ * them itself in bounded steps; `UnzipInflate` would inflate each chunk whole,
+ * with no point where the pass can stop the work.
+ */
+class RawDeflateEntry implements UnzipDecoder {
+  static readonly compression = 8
+  /** `Unzip.start()` assigns the real handler before the first push. */
+  ondata!: AsyncFlateStreamHandler
+  push(chunk: Uint8Array<ArrayBuffer>, final: boolean): void {
+    this.ondata(null, chunk, final)
+  }
+}
 
 /** One accepted entry whose chunks are still arriving. */
 interface Inflating {
@@ -177,7 +200,9 @@ export async function openExportArchive(archive: Uint8Array, maxEntryBytes: numb
 /**
  * One streaming pass over the archive bytes, in entry order. The central
  * directory supplies each entry's declared sizes before its data is inflated;
- * an accepted entry's chunks are accumulated and delivered whole.
+ * an accepted entry's chunks are accumulated and delivered whole. Deflated
+ * data is inflated by the pass itself in bounded steps, so an entry whose
+ * headers understate its size stops costing work once it passes a bound.
  */
 async function streamEntries(
   archive: Uint8Array,
@@ -195,16 +220,46 @@ async function streamEntries(
   }
   const inflate = (file: UnzipFile, info: ExportEntryInfo): void => {
     const entry: Inflating = { info, chunks: [], received: 0, error: undefined }
-    file.ondata = (dataError: FlateError | null, chunk: Uint8Array, final: boolean) => {
-      if (dataError !== null) {
-        entry.error ??= new ExportEntryError(`${info.name} cannot be decompressed`, false, { cause: dataError })
-      } else if (chunk.length > 0) {
-        entry.received += chunk.length
-        // Bytes past the limit are counted but not kept; the entry is reported
-        // as oversized instead of being delivered.
-        if (entry.received <= maxEntryBytes) entry.chunks.push(chunk)
+    const collect = (data: Uint8Array): void => {
+      entry.received += data.length
+      // Bytes past the limit are counted but not kept; the entry is reported
+      // as oversized instead of being delivered.
+      if (entry.received <= maxEntryBytes) entry.chunks.push(data)
+    }
+    if (file.compression !== 8) {
+      file.ondata = (dataError: FlateError | null, chunk: Uint8Array, final: boolean) => {
+        if (dataError !== null) {
+          entry.error ??= new ExportEntryError(`${info.name} cannot be decompressed`, false, { cause: dataError })
+        } else if (chunk.length > 0) collect(chunk)
+        if (final) finish(entry)
       }
-      if (final) finish(entry)
+      file.start()
+      return
+    }
+    let decoder: Inflate | undefined = new Inflate((data: Uint8Array) => {
+      if (data.length > 0) collect(data)
+    })
+    file.ondata = (_dataError: FlateError | null, chunk: Uint8Array, final: boolean) => {
+      // Compressed bytes: inflate them in bounded steps, and drop the decoder
+      // once the entry has yielded more than the limit or the size it declares.
+      for (let at = 0; decoder !== undefined && at < chunk.length; at += INFLATE_STEP_BYTES) {
+        if (entry.received > maxEntryBytes || entry.received > info.originalSize) decoder = undefined
+        else {
+          try { decoder.push(chunk.subarray(at, Math.min(chunk.length, at + INFLATE_STEP_BYTES)), false) }
+          catch (cause) {
+            entry.error ??= new ExportEntryError(`${info.name} cannot be decompressed`, false, { cause })
+            decoder = undefined
+          }
+        }
+      }
+      if (!final) return
+      if (decoder !== undefined) {
+        try { decoder.push(new Uint8Array(0), true) }
+        catch (cause) {
+          entry.error ??= new ExportEntryError(`${info.name} cannot be decompressed`, false, { cause })
+        }
+      }
+      finish(entry)
     }
     file.start()
   }
@@ -220,7 +275,7 @@ async function streamEntries(
     }
     if (handler.select(info)) inflate(file, info)
   })
-  reader.register(UnzipInflate)
+  reader.register(RawDeflateEntry)
   const deliver = async (): Promise<void> => {
     for (const item of finished.splice(0)) {
       if ('error' in item) handler.reject(item.info, item.error)

@@ -12,6 +12,48 @@ export function damagedZip(entries: Record<string, Uint8Array>, name: string): U
   return archive
 }
 
+/** A ZIP whose local and central headers claim entry `name` uses compression method 12. */
+export function unknownMethodZip(entries: Record<string, Uint8Array>, name: string): Uint8Array {
+  const archive = zipSync(entries)
+  const bytes = Buffer.from(archive.buffer, archive.byteOffset, archive.byteLength)
+  const encoded = Buffer.from(strToU8(name))
+  // The local header is 30 bytes with its method at offset 8; the central directory header is 46 bytes with its method at offset 10.
+  const local = bytes.indexOf(encoded) - 30
+  bytes.writeUInt16LE(12, local + 8)
+  const central = bytes.indexOf(encoded, local + 30 + encoded.length) - 46
+  bytes.writeUInt16LE(12, central + 10)
+  return archive
+}
+
+/** A ZIP whose deflated entry `name` ends 4 compressed bytes early. */
+export function truncatedZip(entries: Record<string, Uint8Array>, name: string): Uint8Array {
+  const archive = zipSync({ ...entries, [name]: [strToU8('compressible '.repeat(64)), { level: 9 }] })
+  const bytes = Buffer.from(archive.buffer, archive.byteOffset, archive.byteLength)
+  const encoded = Buffer.from(strToU8(name))
+  // The local header is 30 bytes; its compressed size sits at offset 18.
+  const local = bytes.indexOf(encoded) - 30
+  bytes.writeUInt32LE(bytes.readUInt32LE(local + 18) - 4, local + 18)
+  return archive
+}
+
+/**
+ * A ZIP whose large deflated entry `name` declares `declared` uncompressed
+ * bytes and is damaged 10 bytes before its compressed data ends, so the
+ * understated size is provable before the damage is reachable.
+ */
+export function damagedBombZip(entries: Record<string, Uint8Array>, name: string, payload: Uint8Array, declared: number): Uint8Array {
+  const archive = zipSync({ ...entries, [name]: [payload, { level: 9 }] })
+  const bytes = Buffer.from(archive.buffer, archive.byteOffset, archive.byteLength)
+  const encoded = Buffer.from(strToU8(name))
+  // The local header is 30 bytes, its compressed size sits at offset 18, and the name ends the header.
+  const local = bytes.indexOf(encoded) - 30
+  const end = local + 30 + encoded.length + bytes.readUInt32LE(local + 18)
+  archive.fill(0xff, end - 10, end - 6)
+  const central = bytes.indexOf(encoded, local + 30 + encoded.length) - 46
+  bytes.writeUInt32LE(declared, central + 24)
+  return archive
+}
+
 /**
  * A ZIP that lists two entries under one name: every occurrence of `alias` in the
  * local and central headers is rewritten to the equally long `duplicate`.
