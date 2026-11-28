@@ -88,3 +88,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `78-im-parsecommand-unwrap-paragraph.md` | `fix/im-parsecommand-unwrap-paragraph` | upstream `master` `841f76d3c5` | `#14504` |
 | `79-schedule-edit-existing-session-target.md` | `fix/schedule-edit-existing-session-target` | upstream `master` `841f76d3c5` | `#14506` |
 | `80-llm-deepseek-thinking-only-assistant-message.md` | `fix/llm-deepseek-thinking-only-assistant-message` | upstream `master` `841f76d3c5` | `#14509` |
+| `81-deepseek-chat-import-bounded-inflation.md` | `fix/deepseek-chat-import-bounded-inflation` | upstream `master` `841f76d3c5` | `#14508` |
