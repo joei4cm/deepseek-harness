@@ -92,3 +92,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `82-ptc-tools-sdk-shared-type-aliases.md` | `fix/ptc-tools-sdk-shared-type-aliases` | upstream `master` `841f76d3c5` | `#14503` |
 | `83-session-reuse-stale-preset-generation.md` | `fix/session-reuse-stale-preset-generation` | upstream `master` `841f76d3c5` | `#14381` |
 | `84-subprocess-foreground-pgid-snapshot.md` | `fix/subprocess-foreground-pgid-snapshot` | upstream `master` `841f76d3c5` | `#6317` |
+| `85-inspector-fetch-accessor-observer.md` | `fix/inspector-fetch-accessor-observer` | upstream `master` `841f76d3c5` | `#13446` |
