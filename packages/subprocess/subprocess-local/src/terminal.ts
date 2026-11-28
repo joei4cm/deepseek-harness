@@ -153,8 +153,9 @@ export class LocalTerminalHandle implements SubprocessTerminalHandle {
   // Local inspection is synchronous; the seam returns a promise for remote transports.
   // oxlint-disable-next-line typescript/require-await -- Preserve promise rejection semantics at the async provider contract.
   async inspectForeground(): Promise<SubprocessTerminalForeground | undefined> {
-    this.descendants(this.inspector.snapshot())
-    const processGroupId = this.inspector.foregroundPgid(this.pid)
+    const observed = this.inspector.snapshot()
+    this.descendants(observed)
+    const processGroupId = observed.foregroundPgid?.(this.pid) ?? this.inspector.foregroundPgid(this.pid)
     if (processGroupId === undefined) return undefined
     return {
       processGroupId,
@@ -179,7 +180,7 @@ export class LocalTerminalHandle implements SubprocessTerminalHandle {
           state = observed.session(this.pid).some(member => observed.alive(member)) ? 'busy' : 'idle'
         }
         else if (observed.complete === true && root?.started === this.rootIdentity?.started && root !== undefined) {
-          const foreground = this.inspector.foregroundPgid(this.pid)
+          const foreground = observed.foregroundPgid?.(this.pid) ?? this.inspector.foregroundPgid(this.pid)
           state = foreground === undefined ? 'unknown' : foreground === this.pid ? shell.state : 'busy'
           if (state === 'idle' && this.managedOwner !== undefined) {
             const tasks = this.managedOwner.inspectTaskCount?.()

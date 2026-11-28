@@ -52,6 +52,15 @@ export interface ProcessSnapshot {
    * @returns Whether that exact identity — not merely that PID — was running.
    */
   alive(identity: ProcessIdentity): boolean
+  /**
+   * Answer a process's controlling-terminal foreground group from this same
+   * observation, where the platform's table carries it. Implementations that
+   * cannot answer from the scanned rows omit the method; callers fall back to
+   * {@link ProcessInspector.foregroundPgid}.
+   * @param pid - process whose foreground group is asked.
+   * @returns The observed foreground process-group id, or undefined.
+   */
+  foregroundPgid?(pid: number): number | undefined
 }
 
 /** Injectable OS process operations used by one local PTY session. */
@@ -384,6 +393,8 @@ interface ProcessRow extends ProcessTreeEntry {
   session: number | undefined
   /** Single-letter process state, or undefined where the table omits it. */
   state: string | undefined
+  /** Foreground process group of the controlling terminal, or undefined where the table omits it. */
+  tpgid: number | undefined
 }
 
 // Zombie and dead states answer "present in the table" but never "still
@@ -411,6 +422,11 @@ class PosixProcessSnapshot implements ProcessSnapshot {
   alive(identity: ProcessIdentity): boolean {
     const row = this.byPid.get(identity.pid)
     return row?.started === identity.started && !quiescent(row.state)
+  }
+
+  foregroundPgid(pid: number): number | undefined {
+    const tpgid = this.byPid.get(pid)?.tpgid
+    return tpgid !== undefined && tpgid > 0 ? tpgid : undefined
   }
 }
 
@@ -487,6 +503,7 @@ class LinuxProcessInspector extends PosixProcessInspector {
         started: stat.started,
         session: stat.session,
         state: stat.state,
+        tpgid: stat.tpgid,
       }]
     })
     return new PosixProcessSnapshot(rows, complete)
@@ -496,11 +513,13 @@ class LinuxProcessInspector extends PosixProcessInspector {
 
 // `ps` exposes neither the session id nor a state column in this format, so a
 // macOS row can answer presence and parentage but never session membership.
+// The table's own `tpgid` column answers the controlling terminal's foreground
+// group, so one `-axo` run carries it instead of a second per-process `ps`.
 function macProcessTable(internals: ProcessInspectorInternals): { rows: ProcessRow[]; complete: boolean } {
   let complete = true
-  const rows = internals.exec('/bin/ps', ['-axo', 'pid=,ppid=,lstart=']).split('\n').flatMap((line) => {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line)
-    if (match?.[1] === undefined || match[2] === undefined || match[3] === undefined) {
+  const rows = internals.exec('/bin/ps', ['-axo', 'pid=,ppid=,lstart=,tpgid=']).split('\n').flatMap((line) => {
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*?)\s+(-|\d+)\s*$/.exec(line)
+    if (match?.[1] === undefined || match[2] === undefined || match[3] === undefined || match[4] === undefined) {
       if (line.trim().length > 0) complete = false
       return []
     }
@@ -510,6 +529,7 @@ function macProcessTable(internals: ProcessInspectorInternals): { rows: ProcessR
       started: match[3],
       session: undefined,
       state: undefined,
+      tpgid: match[4] === '-' ? undefined : Number(match[4]),
     }]
   })
   return { rows, complete }

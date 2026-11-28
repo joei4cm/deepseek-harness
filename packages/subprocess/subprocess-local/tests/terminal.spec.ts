@@ -71,7 +71,10 @@ class FakeInspector implements ProcessInspector {
   throwProcess = false
   removeOnSignal = true
 
-  foregroundPgid() { return this.pgid }
+  foregroundPgid() {
+    this.pgidQueries += 1
+    return this.pgid
+  }
   isStdinWaiting(pgid: number, shellPid: number) {
     this.stdinChecks.push([pgid, shellPid])
     return this.waiting
@@ -85,15 +88,21 @@ class FakeInspector implements ProcessInspector {
   /** Counts process-table captures so read-amplification cases can pin them. */
   captures = 0
   complete = true
+  /** Foreground group the same table observation answers, where the platform's table carries it. */
+  snapshotPgid: number | undefined = undefined
+  /** Counts the separate per-process foreground queries that a snapshot can replace. */
+  pgidQueries = 0
 
   snapshot(): ProcessSnapshot {
     this.captures += 1
-    return {
+    const observed: ProcessSnapshot = {
       complete: this.complete,
       tree: () => this.readTree(),
       session: () => this.readSession(),
       alive: identity => this.readAlive(identity),
     }
+    if (this.snapshotPgid === undefined) return observed
+    return { ...observed, foregroundPgid: () => this.snapshotPgid }
   }
 
   isAlive(identity: ProcessIdentity) { return this.readCurrentAlive(identity) }
@@ -493,6 +502,17 @@ describe('LocalTerminalHandle', () => {
     expect(Buffer.concat(chunks).toString('utf8')).toBe('hello €')
   })
 
+  it('takes the foreground group from the process-table observation the poll already read', async () => {
+    const pty = new FakePty()
+    const inspector = new FakeInspector()
+    inspector.pgid = 456
+    inspector.snapshotPgid = 789
+    const handle = makeHandle(pty, inspector, 10)
+    expect(await handle.inspectForeground()).toEqual({ processGroupId: 789, inputWaiting: false })
+    // The table observation answered the question; no separate query was needed.
+    expect(inspector.pgidQueries).toBe(0)
+  })
+
   it('rejects unsafe foreground signals and writes after exit', async () => {
     const pty = new FakePty()
     const inspector = new FakeInspector()
@@ -846,11 +866,13 @@ describe('process-table read amplification', () => {
   // The macOS inspector answers every question by forking `/bin/ps`, so a
   // readiness poll that asks per descendant scales its blocking cost with the
   // command's process tree. These pin the read count, not the wall time.
-  function darwinInternals(table: string): { internals: ProcessInspectorInternals; tableReads: string[] } {
+  function darwinInternals(table: string): { internals: ProcessInspectorInternals; tableReads: string[]; forks: () => number } {
     const tableReads: string[] = []
+    let forks = 0
     const unreachable = (): never => { throw new Error('darwin inspection uses exec and kill only') }
     return {
       tableReads,
+      forks: () => forks,
       internals: {
         readFile: unreachable,
         readDir: unreachable,
@@ -860,6 +882,7 @@ describe('process-table read amplification', () => {
         read: unreachable,
         close: unreachable,
         exec(_file, args) {
+          forks += 1
           if (args.includes('tpgid=')) return '456\n'
           tableReads.push(args.join(' '))
           return table
@@ -871,9 +894,9 @@ describe('process-table read amplification', () => {
 
   /** A shell at pid 123 with `count` descendants chained beneath it. */
   function shellTable(count: number): string {
-    const rows = [' 123 1 Mon Jul 21 10:00:00 2026']
+    const rows = [' 123 1 Mon Jul 21 10:00:00 2026 456']
     for (let index = 0; index < count; index += 1) {
-      rows.push(` ${String(124 + index)} ${String(123 + index)} Mon Jul 21 10:00:${String(index + 1).padStart(2, '0')} 2026`)
+      rows.push(` ${String(124 + index)} ${String(123 + index)} Mon Jul 21 10:00:${String(index + 1).padStart(2, '0')} 2026 456`)
     }
     return `${rows.join('\n')}\n`
   }
@@ -892,6 +915,18 @@ describe('process-table read amplification', () => {
     expect(await tableReadsForOnePoll(0)).toBe(1)
     expect(await tableReadsForOnePoll(2)).toBe(1)
     expect(await tableReadsForOnePoll(10)).toBe(1)
+  })
+
+  it('forks /bin/ps once per macOS foreground inspection', async () => {
+    for (const descendants of [0, 2, 10]) {
+      const { internals, forks } = darwinInternals(shellTable(descendants))
+      const inspector = createProcessInspector('darwin', 'arm64', internals)
+      const handle = new LocalTerminalHandle(new FakePty().asPty(), inspector, 10, 'darwin')
+      const baseline = forks()
+      const foreground = await handle.inspectForeground()
+      expect(foreground).toEqual({ processGroupId: 456, inputWaiting: false })
+      expect(forks() - baseline).toBe(1)
+    }
   })
 })
 

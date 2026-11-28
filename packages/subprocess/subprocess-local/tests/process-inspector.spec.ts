@@ -37,6 +37,7 @@ function fakeInternals() {
   const memories = new Map<string, Buffer>()
   const fds = new Map<number, string>()
   const kills: Array<[number, NodeJS.Signals]> = []
+  const execCalls: Array<[string, string[]]> = []
   let nextFd = 10
   let ps = ''
   let tpgid = '0'
@@ -75,14 +76,15 @@ function fakeInternals() {
       return source.copy(buffer, 0, position, Math.min(source.length, position + length))
     },
     close(fd) { fds.delete(fd) },
-    exec(_file, args) {
+    exec(file, args) {
+      execCalls.push([file, args])
       if (args.includes('tpgid=')) return tpgid
       return ps
     },
     kill(pid, signal) { kills.push([pid, signal]) },
   }
   return {
-    internals, files, dirs, links, devices, memories, kills,
+    internals, files, dirs, links, devices, memories, kills, execCalls,
     setPs(value: string) { ps = value },
     setTpgid(value: string) { tpgid = value },
   }
@@ -175,6 +177,9 @@ describe('Linux process inspector', () => {
       { pid: 10, started: '500' },
     ])
     expect(observed.tree(99)).toEqual([])
+    expect(observed.foregroundPgid?.(10)).toBe(40)
+    expect(observed.foregroundPgid?.(11)).toBeUndefined()
+    expect(observed.foregroundPgid?.(99)).toBeUndefined()
     expect(observed.session(30)).toEqual([
       { pid: 10, started: '500' },
       { pid: 11, started: '501' },
@@ -332,11 +337,14 @@ describe('macOS process inspector', () => {
   it('reads tpgid and process trees, contains cycles, and identity-fences signals', () => {
     const fake = fakeInternals()
     fake.setTpgid('55\n')
-    fake.setPs(' 10 1 Mon Jul 21 10:00:00 2026\n 11 10 Mon Jul 21 10:00:01 2026\n 12 11 Mon Jul 21 10:00:02 2026\n 13 99 Mon Jul 21 10:00:03 2026\nmalformed\n')
+    fake.setPs(' 10 1 Mon Jul 21 10:00:00 2026 55\n 11 10 Mon Jul 21 10:00:01 2026 55\n 12 11 Mon Jul 21 10:00:02 2026 55\n 13 99 Mon Jul 21 10:00:03 2026 -\nmalformed\n')
     const inspector = createProcessInspector('darwin', 'arm64', fake.internals)
     expect(inspector.foregroundPgid(10)).toBe(55)
     expect(inspector.isStdinWaiting(55, 10)).toBe(false)
     const observed = inspector.snapshot()
+    expect(observed.foregroundPgid?.(10)).toBe(55)
+    expect(observed.foregroundPgid?.(13)).toBeUndefined()
+    expect(observed.foregroundPgid?.(99)).toBeUndefined()
     expect(observed.tree(10)).toEqual([
       { pid: 12, started: 'Mon Jul 21 10:00:02 2026' },
       { pid: 11, started: 'Mon Jul 21 10:00:01 2026' },
@@ -350,16 +358,27 @@ describe('macOS process inspector', () => {
     inspector.signalProcess({ pid: 12, started: 'missing' }, 'SIGTERM')
     expect(fake.kills).toEqual([[-55, 'SIGTSTP'], [11, 'SIGKILL']])
 
-    fake.setPs(' 10 11 Mon Jul 21 10:00:00 2026\n 11 10 Mon Jul 21 10:00:01 2026\n')
+    fake.setPs(' 10 11 Mon Jul 21 10:00:00 2026 55\n 11 10 Mon Jul 21 10:00:01 2026 55\n')
     expect(inspector.snapshot().tree(10)).toEqual([
       { pid: 11, started: 'Mon Jul 21 10:00:01 2026' },
       { pid: 10, started: 'Mon Jul 21 10:00:00 2026' },
     ])
   })
 
+  it('answers the foreground group from the process table the snapshot already read', () => {
+    const fake = fakeInternals()
+    fake.setPs(' 10 1 Mon Jul 21 10:00:00 2026 55\n')
+    const inspector = createProcessInspector('darwin', 'arm64', fake.internals)
+    const observed = inspector.snapshot()
+    expect(observed.foregroundPgid?.(10)).toBe(55)
+    // One readiness poll takes one table read; the per-process `ps` fork that
+    // answered the same question before is not repeated.
+    expect(fake.execCalls).toEqual([['/bin/ps', ['-axo', 'pid=,ppid=,lstart=,tpgid=']]])
+  })
+
   it('re-reads the process table before signalling instead of trusting an earlier observation', () => {
     const fake = fakeInternals()
-    fake.setPs(' 11 10 Mon Jul 21 10:00:01 2026\n')
+    fake.setPs(' 11 10 Mon Jul 21 10:00:01 2026 55\n')
     const inspector = createProcessInspector('darwin', 'arm64', fake.internals)
     inspector.snapshot()
     // The member exits after that observation; a recycled pid would otherwise
