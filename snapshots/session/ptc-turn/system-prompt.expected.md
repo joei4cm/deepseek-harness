@@ -53,6 +53,28 @@ Program-only SDK bindings:
 ```ts
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 
+type Shared1 = {
+  goal: null;
+} | Shared2
+
+type Shared2 = {
+  goal: Shared3;
+  activation: "armed" | "disarmed";
+}
+
+type Shared3 = {
+  id: string;
+  revision: number;
+  objective: string;
+  phase: "active" | "paused" | "blocked" | "complete";
+  roundsStarted: number;
+  maxGoalRounds: number;
+  blockedReason?: {
+    code: string;
+    message: string;
+  };
+}
+
 declare class Image { private constructor(); readonly attachmentId: string; readonly path: string; readonly width: number; readonly height: number; }
 
 declare function inspect(...values: unknown[]): void;
@@ -332,46 +354,14 @@ interface ToolOutputMap {
       runnerFailed?: boolean;
     };
   };
-  create_goal: {
-    goal: null;
-  } | {
-    goal: {
-      id: string;
-      revision: number;
-      objective: string;
-      phase: "active" | "paused" | "blocked" | "complete";
-      roundsStarted: number;
-      maxGoalRounds: number;
-      blockedReason?: {
-        code: string;
-        message: string;
-      };
-    };
-    activation: "armed" | "disarmed";
-  };
+  create_goal: Shared1;
   edit: {
     /** Canonical absolute path in the filesystem execution world. */
     path: string;
     before: string;
     after: string;
   };
-  get_goal: {
-    goal: null;
-  } | {
-    goal: {
-      id: string;
-      revision: number;
-      objective: string;
-      phase: "active" | "paused" | "blocked" | "complete";
-      roundsStarted: number;
-      maxGoalRounds: number;
-      blockedReason?: {
-        code: string;
-        message: string;
-      };
-    };
-    activation: "armed" | "disarmed";
-  };
+  get_goal: Shared1;
   glob: {
     root: string;
     paths: string[];
@@ -474,23 +464,7 @@ interface ToolOutputMap {
       completed: number;
     };
   };
-  update_goal: {
-    goal: null;
-  } | {
-    goal: {
-      id: string;
-      revision: number;
-      objective: string;
-      phase: "active" | "paused" | "blocked" | "complete";
-      roundsStarted: number;
-      maxGoalRounds: number;
-      blockedReason?: {
-        code: string;
-        message: string;
-      };
-    };
-    activation: "armed" | "disarmed";
-  };
+  update_goal: Shared1;
   wait_agent: {
     timedOut: boolean;
   };

@@ -254,3 +254,161 @@ describe('renderToolsSdk', () => {
     expect(text).toContain('interface ToolOutputMap {}')
   })
 })
+
+describe('renderToolsSdk shared type aliases', () => {
+  /** A subtree whose inline rendering clears the shared-alias size threshold. */
+  const sharedRecord = (): JsonSchemaNode => ({
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      identifier: { type: 'string', description: 'The identifier of the shared record.' },
+      label: { type: 'string', description: 'The label of the shared record.' },
+      count: { type: 'integer', description: 'How many entries the shared record holds.' },
+      active: { type: 'boolean', description: 'Whether the shared record is still active.' },
+    },
+    required: ['identifier', 'label', 'count', 'active'],
+  })
+
+  /** One tool carrying the given subtree in its arguments and in its result. */
+  const toolWith = (name: string, record: JsonSchemaNode, own: string): ToolSdkSchema => ({
+    name,
+    description: `Tool ${name}.`,
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { record, [own]: { type: 'string' } },
+      required: ['record'],
+    },
+    output: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { record, [`${own}Result`]: { type: 'string' } },
+      required: ['record'],
+    },
+  })
+
+  /** Replace every shared alias in one rendered SDK block with its body. */
+  const expandAliases = (text: string): string => {
+    const start = text.indexOf('```ts') + 5
+    const block = text.slice(start, text.indexOf('```', start))
+    const bodies = new Map<string, string>()
+    for (const segment of block.split('\n\n')) {
+      const match = /^type (Shared\d+) = ([\s\S]*)$/.exec(segment)
+      if (match !== null) bodies.set(match[1] as string, match[2] as string)
+    }
+    let expanded = block
+    for (const [name, body] of bodies) expanded = expanded.split(name).join(body)
+    return expanded
+  }
+
+  /** Collapse whitespace so two renderings of one type compare equal. */
+  const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+  it('declares a repeated subtree once and names it where it occurs', () => {
+    const text = renderToolsSdk([
+      toolWith('alpha', sharedRecord(), 'alpha'),
+      toolWith('beta', sharedRecord(), 'beta'),
+    ])
+    expect(text.match(/type Shared\d+ =/g)).toEqual(['type Shared1 ='])
+    expect(text).toContain('record: Shared1;')
+    expect(text).toContain('identifier: string;')
+  })
+
+  it('keeps a repeated subtree below the size threshold inline', () => {
+    const small: JsonSchemaNode = {
+      type: 'object',
+      additionalProperties: false,
+      properties: { id: { type: 'string' } },
+      required: ['id'],
+    }
+    const text = renderToolsSdk([
+      toolWith('alpha', small, 'alpha'),
+      toolWith('beta', small, 'beta'),
+    ])
+    expect(text).not.toContain('type Shared')
+    expect(text).toContain('record: {')
+  })
+
+  it('keeps the aliased type equivalent to the inline type', () => {
+    const record = sharedRecord()
+    const text = renderToolsSdk([
+      toolWith('alpha', record, 'alpha'),
+      toolWith('beta', sharedRecord(), 'beta'),
+    ])
+    expect(normalize(expandAliases(text))).toContain(normalize(jsonSchemaToTs(record, 1)))
+  })
+
+  it('names aliases in first-occurrence order and stays deterministic', () => {
+    const other: JsonSchemaNode = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        path: { type: 'string', description: 'The path of the other record.' },
+        depth: { type: 'integer', description: 'The depth of the other record.' },
+        owner: { type: 'string', description: 'The owner of the other record.' },
+        stamp: { type: 'string', description: 'The stamp of the other record.' },
+      },
+      required: ['path', 'depth', 'owner', 'stamp'],
+    }
+    const alpha = toolWith('alpha', sharedRecord(), 'alpha')
+    const beta = toolWith('beta', other, 'beta')
+    const text = renderToolsSdk([alpha, beta])
+    expect(text.indexOf('type Shared1 =')).toBeLessThan(text.indexOf('type Shared2 ='))
+    expect(renderToolsSdk([alpha, beta])).toBe(renderToolsSdk([beta, alpha]))
+  })
+
+  it('nests one alias inside another', () => {
+    const outer = (): JsonSchemaNode => ({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        inner: sharedRecord(),
+        extra: { type: 'string', description: 'An extra field of the outer record.' },
+        more: { type: 'number', description: 'Another field of the outer record.' },
+      },
+      required: ['inner', 'extra', 'more'],
+    })
+    const text = renderToolsSdk([
+      toolWith('alpha', outer(), 'alpha'),
+      toolWith('beta', outer(), 'beta'),
+    ])
+    expect(text).toContain('record: Shared1;')
+    expect(text).toContain('inner: Shared2;')
+  })
+
+  it('degrades a schema the unified boundary rejects', () => {
+    const broken: ToolSdkSchema = {
+      name: 'broken',
+      description: 'Broken tool.',
+      parameters: { type: 'object', properties: 7 },
+      output: { type: 'string' },
+    }
+    const text = renderToolsSdk([broken])
+    expect(text).toContain('broken: unknown;')
+
+    const brokenOutput: ToolSdkSchema = {
+      name: 'brokenOutput',
+      description: 'Broken output.',
+      parameters: { type: 'object', properties: {} },
+      output: { type: 'string', enum: [] },
+    }
+    expect(renderToolsSdk([brokenOutput])).toContain('brokenOutput: unknown;')
+  })
+
+  it('reads an object and an array that declare no members', () => {
+    const tool: ToolSdkSchema = {
+      name: 'bare',
+      description: 'Tool with bare members.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: { bare: { type: 'object' }, list: { type: 'array' } },
+        required: ['bare', 'list'],
+      },
+      output: { type: 'string' },
+    }
+    const text = renderToolsSdk([tool])
+    expect(text).toContain('bare: Record<string, JsonValue>;')
+    expect(text).toContain('list: JsonValue[];')
+  })
+})

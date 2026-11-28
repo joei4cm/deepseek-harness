@@ -53,6 +53,190 @@ function renderConstrainedScalar(node: Record<string, unknown>, type: string): s
   return broad
 }
 
+/** Smallest rendered size of a repeated subtree before it becomes a shared type alias. */
+const SHARED_ALIAS_MIN_CHARS = 200
+
+/** Largest number of schema nodes in a subtree that may become a shared type alias. */
+const MAX_ALIAS_SUBTREE_NODES = 512
+
+/** Whether one schema node renders as a named type that several tools can share. */
+function isAliasCandidate(node: JsonSchemaNode): boolean {
+  if (node.oneOf !== undefined) return true
+  if (node.type !== 'object') return false
+  return Object.keys(node.properties ?? {}).length > 0
+}
+
+/** The child nodes the renderer descends into, in rendering order. */
+function schemaChildNodes(node: JsonSchemaNode): JsonSchemaNode[] {
+  if (node.oneOf !== undefined) return [...node.oneOf]
+  if (node.type === 'array') return node.items === undefined ? [] : [node.items]
+  if (node.type === 'object') return Object.values(node.properties ?? {})
+  return []
+}
+
+/** One pending step of the iterative canonical stringify. */
+type StructuralKeyTask =
+  | { readonly kind: 'text'; readonly text: string }
+  | { readonly kind: 'value'; readonly value: unknown; readonly ordered: boolean }
+
+/**
+ * A canonical text of one schema node: JSON with sorted keys, except that a
+ * property map keeps its order, so two nodes share one key exactly when they
+ * render the same members in the same order.
+ */
+function structuralKey(root: unknown): string {
+  const chunks: string[] = []
+  const tasks: StructuralKeyTask[] = [{ kind: 'value', value: root, ordered: false }]
+  while (tasks.length > 0) {
+    const task = tasks.pop()
+    /* v8 ignore next -- the loop condition guarantees a pending task. */
+    if (task === undefined) break
+    if (task.kind === 'text') {
+      chunks.push(task.text)
+      continue
+    }
+    const value = task.value
+    if (value === null || typeof value !== 'object') {
+      chunks.push(JSON.stringify(value))
+      continue
+    }
+    if (Array.isArray(value)) {
+      chunks.push('[')
+      tasks.push({ kind: 'text', text: ']' })
+      const items: readonly unknown[] = value
+      for (const item of [...items].reverse()) tasks.push({ kind: 'value', value: item, ordered: false })
+      continue
+    }
+    const record = value as Record<string, unknown>
+    const names = Object.keys(record)
+    const keys = task.ordered ? names : names.sort()
+    chunks.push('{')
+    tasks.push({ kind: 'text', text: '}' })
+    for (const key of [...keys].reverse()) {
+      tasks.push({ kind: 'value', value: record[key], ordered: key === 'properties' })
+      tasks.push({ kind: 'text', text: `${JSON.stringify(key)}:` })
+    }
+  }
+  return chunks.join('')
+}
+
+/** The shared aliases one render pass may substitute, with the key of each candidate node. */
+interface AliasLookup {
+  readonly keys: ReadonlyMap<JsonSchemaNode, string>
+  readonly names: ReadonlyMap<string, string>
+}
+
+/** One shared type alias in the generated SDK text. */
+interface SharedAlias {
+  readonly name: string
+  readonly key: string
+  readonly body: string
+}
+
+/** The selected aliases and the lookup one render pass consults. */
+interface SharedAliasPlan {
+  readonly aliases: readonly SharedAlias[]
+  readonly lookup: AliasLookup
+}
+
+/** The aliasable subtree of one schema node, with the number of times it occurs. */
+interface AliasCandidate {
+  readonly node: JsonSchemaNode
+  count: number
+}
+
+/** One schema node the unified schema boundary accepts, or none. */
+function assertedSchemaNode(schema: unknown): JsonSchemaNode | undefined {
+  try {
+    assertSupportedJsonSchema(schema)
+    return schema
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The number of distinct schema nodes in every visited subtree, so a candidate
+ * subtree can be bounded before its canonical key is built.
+ */
+function computeSubtreeSizes(roots: readonly JsonSchemaNode[]): Map<JsonSchemaNode, number> {
+  const sizes = new Map<JsonSchemaNode, number>()
+  const frames: { node: JsonSchemaNode; expanded: boolean }[] = []
+  for (const root of [...roots].reverse()) frames.push({ node: root, expanded: false })
+  while (frames.length > 0) {
+    const frame = frames.pop()
+    /* v8 ignore next -- the loop condition guarantees a pending frame. */
+    if (frame === undefined) break
+    if (frame.expanded) {
+      let size = 1
+      for (const child of schemaChildNodes(frame.node)) {
+        const childSize = sizes.get(child)
+        /* v8 ignore next -- a child is measured before the node holding it. */
+        if (childSize === undefined) throw new Error('missing schema subtree size')
+        size += childSize
+      }
+      sizes.set(frame.node, size)
+      continue
+    }
+    if (sizes.has(frame.node)) continue
+    frames.push({ node: frame.node, expanded: true })
+    for (const child of [...schemaChildNodes(frame.node)].reverse()) frames.push({ node: child, expanded: false })
+  }
+  return sizes
+}
+
+/**
+ * Select the repeated subtrees that become shared type aliases: an aliasable
+ * subtree that occurs at least twice and renders at least
+ * {@link SHARED_ALIAS_MIN_CHARS} characters. A subtree larger than
+ * {@link MAX_ALIAS_SUBTREE_NODES} nodes stays inline, so a deeply nested
+ * schema cannot make the search quadratic. Two aliases cannot reference each
+ * other: an alias body names another alias only where its subtree carries that
+ * alias's content, and two finite subtrees cannot carry each other's content.
+ * @param roots - the schema roots the SDK text renders, in rendering order.
+ * @returns the aliases in first-occurrence order and the lookup for rendering.
+ */
+function planSharedAliases(roots: readonly JsonSchemaNode[]): SharedAliasPlan {
+  const sizes = computeSubtreeSizes(roots)
+  const keys = new Map<JsonSchemaNode, string>()
+  const candidates = new Map<string, AliasCandidate>()
+  const pending: JsonSchemaNode[] = [...roots].reverse()
+  while (pending.length > 0) {
+    const node = pending.pop()
+    /* v8 ignore next -- the loop condition guarantees a pending node. */
+    if (node === undefined) break
+    const size = sizes.get(node)
+    /* v8 ignore next -- every visited node carries a measured subtree size. */
+    if (size === undefined) continue
+    if (isAliasCandidate(node) && size <= MAX_ALIAS_SUBTREE_NODES) {
+      let key = keys.get(node)
+      if (key === undefined) {
+        key = structuralKey(node)
+        keys.set(node, key)
+      }
+      const candidate = candidates.get(key)
+      if (candidate === undefined) candidates.set(key, { node, count: 1 })
+      else candidate.count++
+    }
+    for (const child of [...schemaChildNodes(node)].reverse()) pending.push(child)
+  }
+
+  const selected = [...candidates.entries()].filter(([, candidate]) => candidate.count >= 2
+    && flattenTypeDocument(renderSupportedSchema(candidate.node, 0)).length >= SHARED_ALIAS_MIN_CHARS)
+  const names = new Map<string, string>()
+  selected.forEach(([key], index) => {
+    names.set(key, `Shared${index + 1}`)
+  })
+  const aliases = selected.map(([key, candidate], index) => {
+    // An alias body never names itself, so the body of one alias omits its own name.
+    const ownNames = new Map(names)
+    ownNames.delete(key)
+    const body = flattenTypeDocument(renderSupportedSchema(candidate.node, 0, { keys, names: ownNames }))
+    return { name: `Shared${index + 1}`, key, body }
+  })
+  return { aliases, lookup: { keys, names } }
+}
+
 /** A composable type document that can be flattened without recursive string concatenation. */
 interface TypeDocument {
   readonly parts: readonly (string | TypeDocument)[]
@@ -110,7 +294,7 @@ function schemaRenderFrame(node: JsonSchemaNode, indent: number): SchemaRenderFr
 }
 
 /** Render an already asserted schema to a composable document. */
-function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocument {
+function renderSupportedSchema(schema: JsonSchemaNode, indent: number, aliases?: AliasLookup): TypeDocument {
   const frames: SchemaRenderFrame[] = [schemaRenderFrame(schema, indent)]
   let rootDocument: TypeDocument | undefined
   const finish = (document: TypeDocument): void => {
@@ -174,6 +358,16 @@ function renderSupportedSchema(schema: JsonSchemaNode, indent: number): TypeDocu
     }
 
     const node = frame.node
+    if (aliases !== undefined) {
+      const key = aliases.keys.get(node)
+      if (key !== undefined) {
+        const name = aliases.names.get(key)
+        if (name !== undefined) {
+          finish(typeDocument(name))
+          continue
+        }
+      }
+    }
     if (node.oneOf !== undefined) {
       frame.kind = 'oneOf'
       frame.children = Array.from(node.oneOf, child => ({ node: child, indent: frame.indent }))
@@ -293,6 +487,16 @@ function renderBashExample(schemas: ToolSdkSchema[]): string {
   return ` When no separate \`bash\` schema is supplied, invoke a declared \`bash\` binding inside \`run_code\`:\n\n\`run_code({ code: "${program}", description: "Show current directory" })\``
 }
 
+/** Render one schema to TypeScript text, degrading to `unknown` for unsupported input. */
+function renderSchemaText(schema: unknown, indent: number, aliases: AliasLookup): string {
+  try {
+    assertSupportedJsonSchema(schema)
+    return flattenTypeDocument(renderSupportedSchema(schema, indent, aliases))
+  } catch {
+    return 'unknown'
+  }
+}
+
 /**
  * Render the full `tools:sdk` prompt section: the fixed usage instructions
  * plus one `declare const tools` interface covering every given tool.
@@ -301,6 +505,11 @@ function renderBashExample(schemas: ToolSdkSchema[]): string {
  * is not a total order on byte-equal names, so two schemas sharing a name
  * would render in argument order; the caller's visible-capability map is keyed
  * by name, so the input never carries a duplicate.
+ *
+ * A subtree that several tools share becomes one `type` alias: an aliasable
+ * subtree occurring at least twice and rendering at least 200 characters is
+ * declared once as `Shared1`, `Shared2`, and named where it occurs. The
+ * rendered types stay equivalent to the inline ones.
  * @param schemas - the tool schemas to declare (the caller excludes
  *   `run_code` itself).
  * @param programFormat - Runtime syntax selecting function-body, REPL, or Script instructions and examples.
@@ -308,14 +517,25 @@ function renderBashExample(schemas: ToolSdkSchema[]): string {
  */
 export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat: PtcProgramFormat = 'function-body'): string {
   const sorted = [...schemas].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+  const roots: JsonSchemaNode[] = []
+  for (const schema of sorted) {
+    const parameters = assertedSchemaNode(schema.parameters)
+    if (parameters !== undefined) roots.push(parameters)
+    // `read_image` renders as the `Image` class, so its output schema contributes no text.
+    if (schema.name !== 'read_image') {
+      const output = assertedSchemaNode(schema.output)
+      if (output !== undefined) roots.push(output)
+    }
+  }
+  const { aliases, lookup } = planSharedAliases(roots)
   const argsMembers: string[] = []
   const outputMembers: string[] = []
   for (const schema of sorted) {
     argsMembers.push(...docLines(schema.description, 1))
-    argsMembers.push(`${pad(1)}${renderKey(schema.name)}: ${jsonSchemaToTs(schema.parameters, 1)};`)
+    argsMembers.push(`${pad(1)}${renderKey(schema.name)}: ${renderSchemaText(schema.parameters, 1, lookup)};`)
     // FIXME: Derive program return types from tool-declared adaptations, together with the binding adapter in ptc.ts.
     const output = schema.name === 'read_image' ? 'Image'
-      : `${schema.name === 'cua' ? 'Image | ' : ''}${jsonSchemaToTs(schema.output, 1)}`
+      : `${schema.name === 'cua' ? 'Image | ' : ''}${renderSchemaText(schema.output, 1, lookup)}`
     outputMembers.push(`${pad(1)}${renderKey(schema.name)}: ${output};`)
   }
   const argsMap = `interface ToolArgsMap {${argsMembers.length > 0 ? `\n${argsMembers.join('\n')}\n` : ''}}`
@@ -330,7 +550,8 @@ export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat:
     ['declare const tools: {', '  [K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;', '}'].join('\n'),
   ].join('\n\n')
   const jsonValue = 'type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }'
+  const codeHead = [jsonValue, ...aliases.map(alias => `type ${alias.name} = ${alias.body}`)].join('\n\n')
   const instructions = renderSdkInstructions(programFormat)
   const programInstructions = renderSdkProgramInstructions()
-  return `${instructions}${renderBashExample(sorted)}\n\n${programInstructions}\n\n\`\`\`ts\n${jsonValue}\n\n${declaration}\n\`\`\``
+  return `${instructions}${renderBashExample(sorted)}\n\n${programInstructions}\n\n\`\`\`ts\n${codeHead}\n\n${declaration}\n\`\`\``
 }
