@@ -90,3 +90,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `80-llm-deepseek-thinking-only-assistant-message.md` | `fix/llm-deepseek-thinking-only-assistant-message` | upstream `master` `841f76d3c5` | `#14509` |
 | `81-deepseek-chat-import-bounded-inflation.md` | `fix/deepseek-chat-import-bounded-inflation` | upstream `master` `841f76d3c5` | `#14508` |
 | `82-ptc-tools-sdk-shared-type-aliases.md` | `fix/ptc-tools-sdk-shared-type-aliases` | upstream `master` `841f76d3c5` | `#14503` |
+| `83-session-reuse-stale-preset-generation.md` | `fix/session-reuse-stale-preset-generation` | upstream `master` `841f76d3c5` | `#14381` |
