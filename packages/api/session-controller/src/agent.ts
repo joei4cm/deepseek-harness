@@ -389,10 +389,9 @@ export class ApiSessionAgentController {
   ): Promise<Agent | undefined> {
     if (!request.reusable(live.id) || !this.isBlank(live.session)) return undefined
     this.assertPresetApplicable(live.id, request.agentPreset)
-    const current = this.presetForSession(live.session)
     const presets = this.ctx.get('agentPresets')
     const target = composition.agentPreset
-    if (presets === undefined || target === undefined || target === current) return live
+    if (presets === undefined || target === undefined) return live
     try {
       await presets.select(live, target)
     } catch (error: unknown) {

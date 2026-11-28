@@ -50,6 +50,8 @@ interface HarnessOptions {
   readonly writtenSinceObservation?: ReadonlyMap<SessionId, readonly SessionEvent[]>
   /** Live Sessions whose preset switch the roster refuses as already started. */
   readonly locked?: ReadonlySet<SessionId>
+  /** Live Sessions bound to a replaced revision of their recorded preset, as after a roster redefine. */
+  readonly stale?: ReadonlySet<SessionId>
   /** Declared presets whose activation failed. */
   readonly broken?: ReadonlySet<string>
   /** Requested presets whose resolution waits for the paired promise. */
@@ -102,6 +104,9 @@ async function harness(options: HarnessOptions = {}) {
             sessionId: agent.id, agentPreset,
           })
         }
+        // The registry's no-op fast path: a session already running the current
+        // revision of the requested preset keeps its composition unlogged.
+        if (!options.stale?.has(agent.id) && preset.stateOf(agent.session) === agentPreset) return agentPreset
         selections.push({ sessionId: agent.id, agentPreset })
         agent.session.append('agent-preset/selected', { agentPreset })
         return agentPreset
@@ -290,6 +295,33 @@ describe('session.create reuse of a live blank Session', () => {
 
     expect(reused).toMatchObject({ ok: true, value: { sessionId: 'draft', agentPreset: 'minimal' } })
     expect(selections).toEqual([])
+  })
+
+  it('recomposes a live blank Session that runs a replaced revision of the requested preset', async () => {
+    const draft = brandString<SessionId>('draft')
+    const { remote, selections, selectedEvents } = await harness({
+      presets: ['standard', 'minimal'], stale: new Set([draft]),
+    })
+    await remote.create({ sessionId: draft, agentPreset: 'minimal' })
+
+    const reused = await remote.create({ sessionId: draft, agentPreset: 'minimal' })
+
+    expect(reused).toMatchObject({ ok: true, value: { sessionId: 'draft', agentPreset: 'minimal' } })
+    expect(selections).toEqual([{ sessionId: 'draft', agentPreset: 'minimal' }])
+    expect(selectedEvents(draft)).toEqual([{ agentPreset: 'minimal' }])
+  })
+
+  it('recomposes a live blank Session that runs a replaced revision of the default preset', async () => {
+    const draft = brandString<SessionId>('draft')
+    const { remote, selections } = await harness({
+      presets: ['standard', 'minimal'], stale: new Set([draft]),
+    })
+    await remote.create({ sessionId: draft })
+
+    const reused = await remote.create({ sessionId: draft })
+
+    expect(reused).toMatchObject({ ok: true, value: { sessionId: 'draft', agentPreset: 'standard' } })
+    expect(selections).toEqual([{ sessionId: 'draft', agentPreset: 'standard' }])
   })
 
   it('validates the requested preset before touching the blank Session', async () => {
