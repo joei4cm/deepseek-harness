@@ -96,3 +96,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `86-workspace-missing-directory-session-create.md` | `fix/workspace-missing-directory-session-create` | upstream `master` `841f76d3c5` | `#14511` |
 | `87-pi-ai-codex-instructions-fallback.md` | `fix/pi-ai-codex-instructions-fallback` | upstream `master` `841f76d3c5` | `#14471` |
 | `88-retired-plugin-source-admission.md` | `fix/retired-plugin-source-admission` | upstream `master` `841f76d3c5` | `#14480` |
+| `89-no-proxy-bracketed-loopback.md` | `fix/no-proxy-bracketed-loopback` | upstream `master` `841f76d3c5` | `#14514` |
