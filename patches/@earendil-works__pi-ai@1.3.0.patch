@@ -1,5 +1,5 @@
 diff --git a/dist/api/anthropic-messages.js b/dist/api/anthropic-messages.js
-index befb18b..7b7da85 100644
+index befb18b2e7d519b3731f6355921de1cb7892c7ac..7b7da85be215d3f91235ef4c32d4aa0f512ea6a5 100644
 --- a/dist/api/anthropic-messages.js
 +++ b/dist/api/anthropic-messages.js
 @@ -588,7 +588,6 @@ export const stream = (model, context, options) => {
@@ -11,7 +11,7 @@ index befb18b..7b7da85 100644
                                  type: "toolcall_delta",
                                  contentIndex: index,
 diff --git a/dist/api/bedrock-converse-stream.js b/dist/api/bedrock-converse-stream.js
-index 6ec62d0..abe5eee 100644
+index 6ec62d045eab17f1298c39962cbada2073cb1bd3..abe5eeee081f608be3a5eb7c866684e807c0521c 100644
 --- a/dist/api/bedrock-converse-stream.js
 +++ b/dist/api/bedrock-converse-stream.js
 @@ -461,7 +461,6 @@ function handleContentBlockDelta(event, blocks, output, stream) {
@@ -23,7 +23,7 @@ index 6ec62d0..abe5eee 100644
      }
      else if (delta?.reasoningContent) {
 diff --git a/dist/api/mistral-conversations.js b/dist/api/mistral-conversations.js
-index 9038a1c..afda5ea 100644
+index 9038a1c498e0ea0d305fcfdc946455e72714683b..afda5ea6c3bed6abee984d0cb308a769636d01a7 100644
 --- a/dist/api/mistral-conversations.js
 +++ b/dist/api/mistral-conversations.js
 @@ -570,7 +570,6 @@ async function consumeChatStream(model, output, stream, mistralStream, onProvide
@@ -34,8 +34,23 @@ index 9038a1c..afda5ea 100644
              stream.push({
                  type: "toolcall_delta",
                  contentIndex: toolBlocksByKey.get(key),
+diff --git a/dist/api/openai-codex-responses.js b/dist/api/openai-codex-responses.js
+index 42aac9d5f61edf7254c975d47abb42eca59bdad8..19114eaf73383b16c5ff58c38563dde5a1b1c291 100644
+--- a/dist/api/openai-codex-responses.js
++++ b/dist/api/openai-codex-responses.js
+@@ -391,7 +391,9 @@ function buildRequestBody(model, context, options, cacheSessionId, grammarToolIn
+         model: model.id,
+         store: false,
+         stream: true,
+-        instructions: instructions || "You are a helpful assistant.",
++        // An empty system prompt sends no instructions; a hardcoded fallback
++        // would be a model-visible input absent from the session log.
++        ...(instructions ? { instructions } : {}),
+         input: messages,
+         text: { verbosity: options?.textVerbosity || "low" },
+         include: ["reasoning.encrypted_content"],
 diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
-index 0eeaffa..2e13492 100644
+index 0eeaffa968628593cf6e9f8648650149a97ed55b..2e13492cacc0babbfc4fc64c301e70c3205d3918 100644
 --- a/dist/api/openai-completions.js
 +++ b/dist/api/openai-completions.js
 @@ -449,11 +449,15 @@ export const stream = (model, context, options) => {
@@ -74,7 +89,7 @@ index 0eeaffa..2e13492 100644
                  });
              }
 diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-shared.js
-index af5f042..b9f00fb 100644
+index af5f042285334542b9b39239cd9ea540916a1c32..b9f00fbe3a2ba4e7dfabfe4bcca3c54cb2d55f9f 100644
 --- a/dist/api/openai-responses-shared.js
 +++ b/dist/api/openai-responses-shared.js
 @@ -561,7 +561,6 @@ export async function processResponsesStream(openaiStream, output, stream, model
@@ -86,7 +101,7 @@ index af5f042..b9f00fb 100644
          }
          else if (event.type === "response.function_call_arguments.done") {
 diff --git a/dist/api/pi-messages.js b/dist/api/pi-messages.js
-index 7da1c45..296d131 100644
+index 7da1c45de8a106a68411cf79bec75f553534a1c7..296d131b59b1cf75f2516c39e85bba72972b2c17 100644
 --- a/dist/api/pi-messages.js
 +++ b/dist/api/pi-messages.js
 @@ -155,8 +155,6 @@ function createEventConverter(model) {
