@@ -27,6 +27,7 @@ import {
   markAgentLoopRequest,
 } from '@deepseek-ai/dsh-llm'
 import { assertNever, deepFreeze } from '@deepseek-ai/dsh-util-values'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { Scope } from '@deepseek-ai/dsh-scope'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import type { EpochHeader, RequestContext, Session, SessionId, SessionSeq, TurnEndReason, UserMessage } from '@deepseek-ai/dsh-session'
@@ -384,14 +385,17 @@ export class ReactLoopAgent implements Agent {
     } catch (error: unknown) {
       // A cause is present exactly while the signal is aborted.
       const cause = abortedCancelCause(signal)
-      // Every failure is structured: an `LlmError` keeps its facts, and
-      // anything else flattens to `errorChain` text under the `UNKNOWN` code.
+      // Every failure is structured: an `LlmError` keeps its facts, another
+      // `HarnessError` keeps its stable code, and anything else flattens to
+      // `errorChain` text under the `UNKNOWN` code.
       turnEnds = cause === undefined
         ? {
           kind: 'error',
           error: error instanceof LlmError
             ? error.failure
-            : { message: errorChain(error), code: 'UNKNOWN' },
+            : error instanceof HarnessError
+              ? { message: errorChain(error), code: error.code }
+              : { message: errorChain(error), code: 'UNKNOWN' },
         }
         : { kind: 'aborted', reason: cause }
       // Before `turn/end` settles the claim, the inbox returns it unless the queue was cleared.

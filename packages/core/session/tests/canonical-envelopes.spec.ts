@@ -93,9 +93,14 @@ describe('canonical event payload acceptance', () => {
     }
     for (const accept of [entryPaths.seed!, entryPaths.restore!, entryPaths.adopt!, entryPaths.snapshot!]) {
       expect(() => accept(structuredClone(event))).not.toThrow()
-      for (const source of [{ kind: 'runtime-context' }, { kind: 'plugin', plugin: '@deepseek-ai/dsh-system-prompt' }, { kind: 'user' }]) {
+      for (const [source, rule] of [
+        [{ kind: 'runtime-context' }, /system-prompt source/],
+        [{ kind: 'user' }, /system-prompt source/],
+        // The retired V3 wrapper is refused one stage earlier, at event-data admission.
+        [{ kind: 'plugin', plugin: '@deepseek-ai/dsh-system-prompt' }, /source kind "plugin" is retired/],
+      ] as const) {
         const invalid = { ...event, data: { ...event.data, message: { ...message, source } } }
-        expect(() => accept(invalid as unknown as SessionEvent)).toThrow(/system-prompt source/)
+        expect(() => accept(invalid as unknown as SessionEvent)).toThrow(rule)
       }
     }
   })

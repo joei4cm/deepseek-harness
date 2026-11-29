@@ -9,6 +9,7 @@
  */
 
 import type { Message, ToolSchema } from '@deepseek-ai/dsh-llm'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { SessionLogOffset, SessionSeq } from './types.ts'
 import { KNOWN_SESSION_EVENT_TYPES, MESSAGE_PROJECTION_EVENT_TYPES } from './known-event-types.ts'
 import type {
@@ -156,18 +157,76 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** A message named the retired V3 catch-all `plugin` source instead of a producer-owned kind. */
+export class SessionMessageSourceError extends HarnessError {
+  /** Stable code identifying the retired `plugin` source wrapper. */
+  static readonly code = 'INVALID_MESSAGE_SOURCE'
+}
+
 /**
- * Reject noncanonical request-header fields, developer roles/content, and contradictory tool failure metadata.
+ * The message slots of one event type the retired `plugin` source wrapper can
+ * reach, mirroring the format edge's row admission.
+ * @param type - event type name.
+ * @param data - the event's data object.
+ * @returns the message records the event declares, in declaration order.
+ */
+function admittedMessageSlots(type: string, data: Record<string, unknown>): readonly unknown[] {
+  switch (type) {
+    case 'user/message':
+      return [data]
+    case 'system/message':
+    case 'assistant/message':
+    case 'tool/result':
+      return [data['message']]
+    case 'agent/inbox/spliced':
+      return Array.isArray(data['inserted']) ? data['inserted'] : []
+    case 'session/title-llm-request':
+      return Array.isArray(data['messages']) ? data['messages'] : []
+    default:
+      return []
+  }
+}
+
+/**
+ * Refuse the retired V3 catch-all `plugin` source wrapper at the boundary
+ * where an untyped producer hands the session a durable message, so the
+ * rejection happens before the event commits instead of when persistence
+ * encodes it. `MessageSourceMap` owns no shared `plugin` kind; a producer
+ * names its own kind, and the V3-to-V4 edge rewrites the wrapper only while
+ * reading a V3 log.
+ * @param message - one declared message record of the event.
+ * @param subject - event location to include in the validation error.
+ * @throws {@link SessionMessageSourceError} when `source.kind` is `plugin`.
+ */
+function assertProducerOwnedSource(message: Record<string, unknown>, subject: string): void {
+  const source = message['source']
+  if (isRecord(source) && source['kind'] === 'plugin') {
+    throw new SessionMessageSourceError(
+      `${subject} message source kind "plugin" is retired; name the producer with its own kind, for example "plugin:<name>"`,
+      SessionMessageSourceError.code,
+    )
+  }
+}
+
+/**
+ * Reject noncanonical request-header fields, developer roles/content, contradictory tool failure metadata,
+ * and the retired `plugin` message source wrapper.
  * This does not validate complete event payloads or embedded provider streams.
  * @param event - event whose locally related payload fields are inspected.
  * @param subject - event location to include in validation errors.
- * @throws when request-header fields, developer roles/content, or tool failure metadata are invalid.
+ * @throws when request-header fields, developer roles/content, tool failure metadata, or message
+ * source kinds are invalid.
  */
 export function validateSessionEventData(
   event: Pick<SessionEvent, 'type' | 'data'>,
   subject: string,
 ): void {
   const data: unknown = event.data
+  if (isRecord(data)) {
+    for (const message of admittedMessageSlots(event.type, data)) {
+      if (isRecord(message)) assertProducerOwnedSource(message, subject)
+    }
+  }
   if (SURFACE_EVENT_TYPES.has(event.type) && isRecord(data)) {
     const message = event.type === 'user/message' ? data : data['message']
     if (isRecord(message)) {
