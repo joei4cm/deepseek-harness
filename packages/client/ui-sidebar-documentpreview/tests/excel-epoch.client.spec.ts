@@ -5,6 +5,8 @@ import { Buffer } from 'node:buffer'
 import { expect, it } from 'vitest'
 import { convertExcel } from '../src/client/excel/convert.ts'
 import { EXCEL_DEFAULTS } from '../src/defaults.ts'
+import { XlsxPreviewArchive } from '../src/client/excel/xlsx-archive.ts'
+import { restateIsoDateCells } from '../src/client/excel/xlsx-dates.ts'
 
 const limits = EXCEL_DEFAULTS
 const SHEET_PART = 'xl/worksheets/sheet1.xml'
@@ -99,9 +101,30 @@ it('leaves an ISO date cell that carries no value', async () => {
   expect(cellValue(preview, 2)).toMatchObject({ m: '2026-11-07' })
 })
 
-it.each(['2026-02-30', '1999-13-01', 'not-a-date', ''])('rejects an ISO date cell that states %o', async (value) => {
+it.each(['2026-02-30', '1999-13-01', 'not-a-date', '', '2026-11-07T12:99:00', '2026-11-07T25:00:00',
+  '2026-11-07T12:00:60', '2026-11-07T12:00:00+15:00'])('rejects an ISO date cell that states %o', async (value) => {
   await expect(convertExcel(await dateWorkbook(false, isoDateCell('C1', value)), 'xlsx', limits))
     .rejects.toMatchObject({ code: 'invalid' })
+})
+
+it('restates ISO cells with namespace prefixes and preserves the value prefix', async () => {
+  expect(restateIsoDateCells('<s:c r="A1" t="d"><s:v>2026-11-07</s:v></s:c>', false))
+    .toBe('<s:c r="A1"><s:v>46333</s:v></s:c>')
+  const source = await dateWorkbook(false, xml => isoDateCell('C1', '2026-11-07')(xml)
+    .replace('xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"',
+      'xmlns:s="http://schemas.openxmlformats.org/spreadsheetml/2006/main"')
+    .replace(/<(\/?)([A-Za-z_][\w.-]*)(?=[\s/>])/g, '<$1s:$2'))
+  const preview = await convertExcel(source, 'xlsx', limits)
+  expect(cellValue(preview, 2)).toMatchObject({ m: '2026-11-07' })
+})
+
+it('restates a worksheet referenced with differently cased part names', async () => {
+  const files = unzipSync(await dateWorkbook(false, isoDateCell('C1', '2026-11-07')))
+  const rels = 'xl/_rels/workbook.xml.rels'
+  files[rels] = strToU8(strFromU8(files[rels]!).replace('worksheets/sheet1.xml', 'Worksheets/Sheet1.xml'))
+  const rewritten = unzipSync(new XlsxPreviewArchive(new Uint8Array(zipSync(files))).withoutDrawings())
+  expect(strFromU8(rewritten[SHEET_PART]!)).toContain('<v>46333</v>')
+  expect(strFromU8(rewritten[SHEET_PART]!)).not.toContain('t="d"')
 })
 
 it.each(['utf-16le', 'utf-16be'] as const)('reads ISO date cells from %s worksheet parts', async (encoding) => {

@@ -62,7 +62,7 @@ export class XlsxPreviewArchive {
           const content = this.parts.get(partKey(target))
           if (content === undefined) throw new Error(`Missing XLSX part: ${target}`)
           if (document) workbookBytes = content
-          if (worksheet) worksheets.add(target)
+          if (worksheet) worksheets.add(partKey(target))
           if (drawing || worksheet) this.inspectContent(content)
           if (drawing) {
             omitted.add(partKey(target))

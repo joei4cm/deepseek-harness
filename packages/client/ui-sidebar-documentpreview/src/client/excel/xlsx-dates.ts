@@ -2,13 +2,13 @@
 import { XMLParser } from 'fast-xml-parser'
 
 /** OOXML `t="d"` value: an ISO 8601 date, optionally with a wall-clock time. */
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.(\d+))?)?(?:Z|[+-](?:0\d|1[0-4]):?[0-5]\d)?)?$/
 
 /** One `<c>` element, its attributes, and its content; a self-closing element carries no value. */
-const CELL = /<c ([^>]*?)(?<!\/)>([\s\S]*?)<\/c>/g
+const CELL = /<((?:[\w.-]+:)?c)\s+([^>]*?)(?<!\/)>([\s\S]*?)<\/\1\s*>/g
 
 /** The value element ExcelJS reads, with or without the CDATA wrapper some writers add. */
-const VALUE = /<v>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/v>/
+const VALUE = /<((?:[\w.-]+:)?v)>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/\1\s*>/
 
 /** The cell type attribute ExcelJS does not read. */
 const ISO_TYPE = /\s*t\s*=\s*(["'])d\1/
@@ -43,13 +43,13 @@ export function date1904Workbook(xml: string): boolean {
  * @throws When an ISO date cell carries a value the pattern does not describe.
  */
 export function restateIsoDateCells(xml: string, date1904: boolean): string | undefined {
-  const rewritten = xml.replace(CELL, (cell: string, attributes: string, content: string) => {
+  const rewritten = xml.replace(CELL, (cell: string, tag: string, attributes: string, content: string) => {
     if (!ISO_TYPE.test(attributes)) return cell
-    const value = VALUE.exec(content)?.[1]
+    const value = VALUE.exec(content)?.[2]
     if (value === undefined) return cell
     const serial = isoDateSerial(value, date1904)
     if (serial === undefined) throw new Error(`Unreadable ISO date cell value: ${value}`)
-    return `<c ${attributes.replace(ISO_TYPE, '')}>${content.replace(VALUE, `<v>${serial}</v>`)}</c>`
+    return `<${tag} ${attributes.replace(ISO_TYPE, '')}>${content.replace(VALUE, (_value, name: string) => `<${name}>${serial}</${name}>`)}</${tag}>`
   })
   return rewritten === xml ? undefined : rewritten
 }
