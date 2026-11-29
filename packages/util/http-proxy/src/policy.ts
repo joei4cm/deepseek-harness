@@ -27,10 +27,15 @@ export interface EnvLookup {
  * loopback traffic turns the Web UI, the Connection transport, and every local test server into a
  * routing loop, so the bypass is not optional.
  *
- * `::1` and `[::1]` are both listed because the resolved string is also handed to undici, whose
- * matcher reads a bare `::1` as host `:` port `1` and therefore never bypasses it.
+ * The bare `::1` is the only IPv6 spelling published. The bracketed `[::1]` matches nothing in curl
+ * or urllib3 and makes Python httpx parse the entry as host `:` port `1]`, which fails at `Client()`
+ * construction, so injecting it breaks every strict reader of the list. Node's own environment-proxy
+ * support compares the bracketed hostname literally instead, so a Node child that requests an IPv6
+ * loopback literal routes that request through the proxy unless the user exports a bracketed entry.
+ * Consumers that read a policy object route through `isLoopbackHost`, which accepts either spelling,
+ * and a user's own `[::1]` entry is preserved by {@link withLoopback} and still matches.
  */
-export const LOOPBACK_NO_PROXY: readonly string[] = ['localhost', '127.0.0.1', '::1', '[::1]']
+export const LOOPBACK_NO_PROXY: readonly string[] = ['localhost', '127.0.0.1', '::1']
 
 /**
  * The environment names each policy field owns, lowercase first — undici reads the lowercase name

@@ -76,8 +76,17 @@ describe('resolveProxyPolicy', () => {
     const { policy } = resolveProxyPolicy(env({ HTTP_PROXY: PROXY, HTTPS_PROXY: OTHER, NO_PROXY: 'example.com' }))
     expect(policy.httpProxy).toBe(PROXY)
     expect(policy.httpsProxy).toBe(OTHER)
-    expect(policy.noProxy).toBe('example.com,localhost,127.0.0.1,::1,[::1]')
+    expect(policy.noProxy).toBe('example.com,localhost,127.0.0.1,::1')
     expect(policy.source).toBe('env')
+  })
+
+  it('injects the bare ::1 but never the bracketed spelling, which strict readers cannot parse', () => {
+    // httpx treats an injected `[::1]` as host `:` port `1]` and fails at `Client()` construction,
+    // and curl/urllib3 match only the bare form, so the bracketed spelling would break or strand
+    // every spawned reader of the list.
+    const { policy } = resolveProxyPolicy(env({ HTTP_PROXY: PROXY }))
+    expect(policy.noProxy).toBe('localhost,127.0.0.1,::1')
+    expect(policy.noProxy).not.toContain('[::1]')
   })
 
   it('prefers the lowercase name, matching undici', () => {
@@ -127,7 +136,12 @@ describe('resolveProxyPolicy', () => {
 
   it('does not repeat a loopback entry the user already listed', () => {
     const { policy } = resolveProxyPolicy(env({ HTTP_PROXY: PROXY, NO_PROXY: 'localhost, 127.0.0.1' }))
-    expect(policy.noProxy).toBe('localhost,127.0.0.1,::1,[::1]')
+    expect(policy.noProxy).toBe('localhost,127.0.0.1,::1')
+  })
+
+  it('keeps a bracketed entry the user wrote, without injecting one itself', () => {
+    const { policy } = resolveProxyPolicy(env({ HTTP_PROXY: PROXY, NO_PROXY: '[::1]' }))
+    expect(policy.noProxy).toBe('[::1],localhost,127.0.0.1,::1')
   })
 
   it('keeps a scheme direct when its own value was refused, rather than falling back', () => {

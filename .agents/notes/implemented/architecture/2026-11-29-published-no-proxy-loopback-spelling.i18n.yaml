@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-11-29-published-no-proxy-loopback-spelling.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-29-published-no-proxy-loopback-spelling.md
+/agent-note-the-published-bypass-list-carries-the-bare-ipv6-loopback:
+  en: bafcc2420c8560fd
+  zh: 9da25366faaef1a0
+/agent-note-the-published-bypass-list-carries-the-bare-ipv6-loopback/problem:
+  en: fe027e0e6a9e1bc6
+  zh: b97662957b84526d
+/agent-note-the-published-bypass-list-carries-the-bare-ipv6-loopback/decision:
+  en: 4a162845a43b9ac5
+  zh: 945558c61fe1bf3c
+/agent-note-the-published-bypass-list-carries-the-bare-ipv6-loopback/alternatives-considered:
+  en: 21973e6ea58c0102
+  zh: a50f2bed32a7583b
+/agent-note-the-published-bypass-list-carries-the-bare-ipv6-loopback/consequences:
+  en: 24d882268ca58316
+  zh: 08d650ee128f8905

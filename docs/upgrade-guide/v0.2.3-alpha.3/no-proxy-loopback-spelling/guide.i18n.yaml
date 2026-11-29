@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/no-proxy-loopback-spelling/guide.md
+/:
+  en: d2a185e91e0d9dd7
+  zh: e0a8800843bedc98
+/the-published-bypass-list-drops-the-bracketed-ipv6-entry:
+  en: 50d5a6d543288405
+  zh: 4dd51b5802005f20
+/the-published-bypass-list-drops-the-bracketed-ipv6-entry/change:
+  en: 5f5bf3ed51338eed
+  zh: 7300b99e9a8c2e61
+/the-published-bypass-list-drops-the-bracketed-ipv6-entry/migration:
+  en: d22f462a09ed41f4
+  zh: 911d3a7d6760116f
