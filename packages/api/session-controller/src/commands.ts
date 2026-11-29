@@ -114,8 +114,12 @@ export class SessionCommandController {
   /**
    * Create one ordinary Session for a new conversation, reusing the named
    * blank Session while it is an unarchived member of the requested Workspace.
+   * A named Workspace whose directory is gone rejects the request: creating
+   * the Session would otherwise leave an empty directory at that path.
    * @param request - optional blank Session to reuse, location, and Agent preset.
    * @returns the created or reused Session identity and its preset when configured.
+   * @throws RemoteError `workspace/not-found` when no registration carries the named Workspace,
+   * or `session/workspace-directory-missing` when that Workspace's directory does not exist.
    */
   async create(request: SessionCreateRequest): Promise<SessionCreateValue> {
     if (request.workspaceId !== undefined && request.cwd !== undefined) {
@@ -128,6 +132,13 @@ export class SessionCommandController {
         throw new RemoteError('workspace/not-found', `workspace "${request.workspaceId}" not found`, {
           workspaceId: request.workspaceId,
         })
+      }
+      if (await workspace.status() === 'missing-dir') {
+        throw new RemoteError(
+          'session/workspace-directory-missing',
+          `workspace "${workspace.id}" directory "${workspace.path}" does not exist`,
+          { workspaceId: workspace.id, path: workspace.path },
+        )
       }
     }
     const cwd = workspace?.path ?? request.cwd ?? this.defaultCwd

@@ -189,6 +189,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'session/agent-busy': { readonly reason: string }
     'session/invalid-time-zone': { readonly value: string }
     'session/workspace-attach-failed': { readonly sessionId: SessionId; readonly workspaceId: string }
+    /** The Workspace's directory is gone; creating the Session there would leave an empty directory. */
+    'session/workspace-directory-missing': { readonly workspaceId: WorkspaceId; readonly path: string }
     'agent-preset/conflict': {
       readonly sessionId: SessionId
       readonly requestedPreset: string
