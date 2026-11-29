@@ -5,13 +5,14 @@ export const inject = ['tools', 'loader']
 export async function apply(ctx) {
   // Resolve through the running profile so packaged runs share the bundled pipeline class that ctx.tools runs.
   const { ToolExecutionPipeline } = await ctx.loader.import('@deepseek-ai/dsh-tools/pipeline')
+  const { HarnessError } = await ctx.loader.import('@deepseek-ai/dsh-llm')
   const stages = ToolExecutionPipeline.prototype
   const prepare = stages.prepare
   ctx.effect(() => {
     stages.prepare = async function (input) {
       if (input.callId === 'scheduler-fail') {
         stages.prepare = prepare
-        throw new Error('Snapshot scheduler preparation failed')
+        throw new HarnessError('Snapshot scheduler preparation failed', 'SCHEDULER_PREPARATION_FAILED')
       }
       return prepare.call(this, input)
     }

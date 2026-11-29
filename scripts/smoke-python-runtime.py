@@ -2130,6 +2130,10 @@ def smoke_sdk_scheduler_recovery(base_url: str, executable: Path, update_snapsho
                 for event in result.events if event.get("type") == "turn/end"
             ]
             raise AssertionError(f"scheduler recovery did not preserve turn outcomes: {outcomes}")
+        errors = [event["data"]["reason"]["error"] for event in failed.events
+                  if event.get("type") == "turn/end" and event["data"]["reason"].get("kind") == "error"]
+        if errors != [{"message": "Snapshot scheduler preparation failed", "code": "SCHEDULER_PREPARATION_FAILED"}]:
+            raise AssertionError(f"scheduler recovery did not retain its error code: {errors}")
         if continued.final_response != RECOVERY_TEXT:
             raise AssertionError("scheduler recovery lost the continued response")
         requests = MockModelHandler.requests[first_request:]

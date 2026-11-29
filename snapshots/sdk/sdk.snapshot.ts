@@ -1662,7 +1662,7 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
           .toBe('SCHEDULER_RECOVERY_OK')
         expect(events.filter(event => event.type === 'turn/end').map(event => event.data['reason']))
           .toEqual([
-            { kind: 'error', error: { message: 'Snapshot scheduler preparation failed', code: 'UNKNOWN' } },
+            { kind: 'error', error: { message: 'Snapshot scheduler preparation failed', code: 'SCHEDULER_PREPARATION_FAILED' } },
             { kind: 'completed' },
           ])
         expect(events.filter(event => event.type === 'tool/call').map(event => event.data['callId']))
