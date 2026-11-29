@@ -774,4 +774,32 @@ describe('sessions.fork', () => {
       provider: 'inherited-provider', model: 'inherited-model', reasoningEffort: 'high',
     })
   })
+
+  it('carries the default reasoning effort when the source recorded no selection', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await mountAgentLoopTestDependencies(ctx)
+    const harness = await mountAgentLoopTestHarness(ctx)
+    ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+    const { session: source } = await harness.create(sid('session-unrouted'))
+    source.append('turn/start', { turn: 1 })
+    source.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'work' }], source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const boundary = source.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const response = await (await createSessionTestRemote(ctx, {
+      defaultModelSelection: () => ({
+        provider: 'default-provider', model: 'default-model',
+        reasoningEffort: brandString<ReasoningEffortId>('high'),
+      }),
+      cwd: '/tmp',
+    })).fork(request({ sessionId: source.id, atSeq: boundary.seq }))
+    expect(response.ok ? undefined : response.error).toBeUndefined()
+    if (!response.ok) return
+    const child = ctx.agents.get(response.value.sessionId)
+    if (child === undefined) throw new Error('fork did not publish the child agent')
+    expect(child.model.current()).toEqual({
+      provider: 'default-provider', model: 'default-model', reasoningEffort: 'high',
+    })
+  })
 })
