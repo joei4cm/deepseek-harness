@@ -101,3 +101,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `91-sdk-approval-display-reason.md` | `fix/sdk-approval-display-reason` | upstream `master` `841f76d3c5` | `#14517` |
 | `92-fork-default-reasoning-effort.md` | `fix/fork-default-reasoning-effort` | upstream `master` `841f76d3c5` | `#14527` |
 | `93-session-empty-tool-call-id-admission.md` | `fix/session-empty-tool-call-id-admission` | upstream `master` `841f76d3c5` | `#14529` |
+| `94-frontend-static-immutable-assets.md` | `fix/frontend-static-immutable-assets` | upstream `master` `841f76d3c5` | `#14513` |
