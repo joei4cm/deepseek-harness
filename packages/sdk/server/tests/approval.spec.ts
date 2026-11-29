@@ -67,6 +67,33 @@ describe('SDK approval bridge', () => {
     ])
   })
 
+  it('forwards localized display text without adding it to the audit reason', async () => {
+    const h = await setup(true)
+    const displayReason = { en: 'Run the command?', zh: '运行该命令？' }
+    h.client.onRequest(async (method, params) => {
+      expect(method).toBe('approval/request')
+      expect(params).toEqual({
+        sessionId: 'main',
+        toolName: 'bash',
+        callId: 'call-1',
+        reason: 'run the requested command',
+        displayReason,
+      })
+      return { outcome: 'allowed-once' }
+    })
+    await expect(h.ctx.approval.request({
+      agent: h.agent,
+      toolName: 'bash',
+      callId: brandString<ToolCallId>('call-1'),
+      reason: 'run the requested command',
+      displayReason,
+    })).resolves.toBe('allowed-once')
+    expect(h.agent.session.snapshotEvents().find(e => e.type === 'approval/asked')?.data)
+      .toMatchObject({ reason: 'run the requested command' })
+    expect(h.agent.session.snapshotEvents().find(e => e.type === 'approval/asked')?.data)
+      .not.toHaveProperty('displayReason')
+  })
+
   it.each([undefined, false])('delegates when approvalRequests is %s', async (enabled) => {
     const h = await setup(enabled)
     h.ctx.on('approval/request', () => Promise.resolve('rejected'))

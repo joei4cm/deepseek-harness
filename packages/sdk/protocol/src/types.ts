@@ -234,6 +234,8 @@ export interface ApprovalRequestParams {
   callId?: string
   /** Asker-supplied explanation, when available. */
   reason?: string
+  /** Localized prompt text for the SDK client to render, without changing the audit reason. */
+  displayReason?: { readonly en: string; readonly [locale: string]: string }
 }
 
 /** One-shot client decision; grants never persist beyond this operation. */

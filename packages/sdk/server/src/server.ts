@@ -184,6 +184,7 @@ export class HarnessSdkJsonRpcServer {
         toolName: request.toolName,
         ...(request.callId === undefined ? {} : { callId: request.callId }),
         ...(request.reason === undefined ? {} : { reason: request.reason }),
+        ...(request.displayReason === undefined ? {} : { displayReason: request.displayReason }),
       }
       const signal = request.signal === undefined
         ? this.lifetime.signal
