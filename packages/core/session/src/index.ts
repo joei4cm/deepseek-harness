@@ -19,7 +19,7 @@ import { SurfaceManager, validateSessionEventData, validateSurfaceMetadata } fro
 import type { SessionSurface, SessionMessageProjection } from './surface.ts'
 import { foldRequestHeader } from './request-header.ts'
 import { ToolHistoryProjection } from './tool-history.ts'
-import { assertMessageEventShape, checkSessionLog, needsInheritedSeedMarker } from './validation.ts'
+import { assertAssistantSettlementFields, assertMessageEventShape, checkSessionLog, needsInheritedSeedMarker } from './validation.ts'
 import type { SessionSeedMode } from './validation.ts'
 import type { ToolHistory } from '@deepseek-ai/dsh-llm'
 
@@ -289,7 +289,14 @@ function snapshotAppend(
 function createAppendEvent(snapshot: ReturnType<typeof snapshotAppend>, seq: SessionSeq): SessionEvent {
   const { type, data, surface } = snapshot
   const event = deepFreeze({ type, seq, time: Date.now(), data, ...surface } as SessionEvent)
-  validateSessionEventData(event, `session event "${type}" at seq ${seq}`)
+  const subject = `session event "${type}" at seq ${seq}`
+  validateSessionEventData(event, subject)
+  // An assistant settlement carries the turn, step, and stream a restored Session reads. Rejecting
+  // the event here keeps the durable log openable: the restore path enforces the same rule, and a
+  // row admitted without it would fail only when the session is reopened.
+  if (type === 'assistant/message' || type === 'assistant/attempt') {
+    assertAssistantSettlementFields(event.data, subject)
+  }
   return event
 }
 

@@ -161,28 +161,37 @@ function assertCurrentLlmShape(event: Record<string, unknown>, index: number): v
   }
   const type = event['type']
   if (type === 'assistant/attempt') {
-    assertAssistantSettlementShape(record, type, index)
+    assertAssistantSettlementFields(record, `seed ${type} at index ${index}`)
     return
   }
   if (!isMessageEventType(type)) return
   assertMessageEventShape(event, `seed ${type} at index ${index}`)
   if (type === 'assistant/message') {
-    assertAssistantSettlementShape(record, type, index)
+    assertAssistantSettlementFields(record, `seed ${type} at index ${index}`)
   }
 }
 
-/** Validate fields used directly by restored Session lifecycle logic without replaying the embedded stream. */
-function assertAssistantSettlementShape(
-  data: Record<string, unknown> | undefined,
-  type: 'assistant/attempt' | 'assistant/message',
-  index: number,
-): void {
-  const turn = data?.['turn']
-  const step = data?.['step']
+/**
+ * Validate the settlement fields a Session reads without replaying the embedded stream.
+ *
+ * The append path and the restore path share this rule through one implementation: an event the
+ * restore path rejects must never reach the durable log, where it would surface as a session that
+ * cannot be reopened.
+ *
+ * @param data - the event's data record.
+ * @param subject - the event description used in the failure message.
+ * @throws when `turn` or `step` is not a non-negative safe integer, or `stream` is not an array.
+ */
+export function assertAssistantSettlementFields(data: unknown, subject: string): void {
+  const record = typeof data === 'object' && data !== null && !Array.isArray(data)
+    ? data as Record<string, unknown>
+    : undefined
+  const turn = record?.['turn']
+  const step = record?.['step']
   if (typeof turn !== 'number' || !Number.isSafeInteger(turn) || turn < 0 || Object.is(turn, -0)
     || typeof step !== 'number' || !Number.isSafeInteger(step) || step < 0 || Object.is(step, -0)
-    || !Array.isArray(data?.['stream'])) {
-    throw new Error(`seed ${type} at index ${index} has invalid settlement fields`)
+    || !Array.isArray(record?.['stream'])) {
+    throw new Error(`${subject} has invalid settlement fields`)
   }
 }
 

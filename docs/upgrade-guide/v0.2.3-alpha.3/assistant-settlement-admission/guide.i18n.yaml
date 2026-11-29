@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/assistant-settlement-admission/guide.md
+/:
+  en: 7c5ad9ef7e40ba20
+  zh: 6f1987c39fae5731
+/an-assistant-settlement-is-refused-at-append-time:
+  en: df0a7bbe1ebb3c9c
+  zh: ac8193154936512d
+/an-assistant-settlement-is-refused-at-append-time/change:
+  en: c0974e05a9470f34
+  zh: 950fec7e00c0fba7
+/an-assistant-settlement-is-refused-at-append-time/migration:
+  en: a86d554a396a13dc
+  zh: ee94ca51a73e9783
