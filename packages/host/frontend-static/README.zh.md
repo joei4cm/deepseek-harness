@@ -33,9 +33,11 @@ kind: "package-reference"
 - name: '@deepseek-ai/dsh-host-frontend-static'
   config:
     distIndex: /absolute/path/to/dist/index.html
+    immutableDirectories:
+      - assets
 ```
 
-`distIndex` 是组合应用的组装事实：[`dsh-web-app`](../../bundle/web-app/README.zh.md) 通过前端包的 exports 解析它并挂载本插件；部署绝不硬编码它。
+`distIndex` 是组合应用的组装事实：[`dsh-web-app`](../../bundle/web-app/README.zh.md) 通过前端包的 exports 解析它并挂载本插件；部署绝不硬编码它。`immutableDirectories` 列出文件名随内容变化（内容寻址）的 dist 目录；[`dsh-web-app`](../../bundle/web-app/README.zh.md) 传入前端构建的 `assets` 目录。对于文件名在重新构建后保持不变的 dist，该项留空。
 
 ### 服务器实施的约束
 
@@ -46,6 +48,8 @@ kind: "package-reference"
 回退的同步 `auth` 选择器对根路径与配置 index 请求要求 `required`，其余文件声明 `anonymous`。WebServer 在文件服务前通过 Connection 集中准入；匿名资源免凭据验证，但仍执行 Connection 来源策略。resource 直接接收准入 Peer 并供 index 渲染闭包使用，不重复认证。Token 中间件在路由前处理根路径 Cookie 交换。读取 index 内容后，渲染检查请求与 Peer 均仍存活。
 
 除 index 外，所有提供的文件都由浏览器重新验证。这类响应携带 `cache-control: no-cache` 和由文件内容 SHA-1 生成的弱 ETag，因此文件内容变化后即使名字不变也会得到新的 ETag；`If-None-Match` 等于当前 ETag 的请求得到空的 304。渲染出的 index 不带缓存头。
+
+位于已配置的内容寻址目录中的文件携带 `cache-control: public, max-age=31536000, immutable` 而不是 `no-cache`：其文件名随内容变化，而每次加载都为每个资源付出一轮重新验证往返。ETag 仍然保留，因此带条件的请求依旧得到空的 304。
 
 ### 可观察的失败
 

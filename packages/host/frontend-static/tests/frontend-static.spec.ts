@@ -65,6 +65,11 @@ async function loadComposition(): Promise<Context> {
   await writeFile(join(dist, 'blob.bin'), 'BLOB')
   await writeFile(join(dist, 'manifest.webmanifest'), '{}')
   await writeFile(join(dist, 'icon-192.png'), 'PNG')
+  await mkdir(join(dist, 'assets', 'fonts'), { recursive: true })
+  await writeFile(join(dist, 'assets', 'index-BXV-oxvX.js'), 'export const hashed = true')
+  await writeFile(join(dist, 'assets', 'fonts', 'katex-BXv1.woff2'), 'FONT')
+  await mkdir(join(dist, 'assets-extra'))
+  await writeFile(join(dist, 'assets-extra', 'keep.js'), 'export const keep = true')
   await mkdir(join(dist, 'empty'))
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
@@ -82,6 +87,8 @@ async function loadComposition(): Promise<Context> {
     "  name: '@deepseek-ai/dsh-host-frontend-static'",
     '  config:',
     `    distIndex: '${distIndex}'`,
+    '    immutableDirectories:',
+    '      - assets',
     '',
   ].join('\n'))
 
@@ -417,5 +424,32 @@ describe('real Loader composition', () => {
     expect(await html.text()).toBe('<body>preview</body>')
     const index = await loaded.webServer.readResource(new Request(`${base}/`), reader)
     expect([index.status, index.headers.get('cache-control'), index.headers.get('etag')]).toEqual([200, null, null])
+  })
+
+  it('keeps a content-addressed directory in the browser for a year', { timeout: 60_000 }, async () => {
+    const loaded = await loadComposition()
+    const base = `http://127.0.0.1:${String(loaded.webServer.port)}`
+
+    // A file in the configured directory carries the immutable policy.
+    const hashed = await fetch(`${base}/assets/index-BXV-oxvX.js`)
+    expect(hashed.status).toBe(200)
+    expect(hashed.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    const etag = hashed.headers.get('etag')
+    if (etag === null) throw new Error('a dist file carried no ETag')
+    expect(etag).toMatch(/^W\//)
+
+    // A nested file of that directory shares the policy.
+    const font = await fetch(`${base}/assets/fonts/katex-BXv1.woff2`)
+    expect([font.status, font.headers.get('cache-control')]).toEqual([200, 'public, max-age=31536000, immutable'])
+
+    // A conditional request still answers 304 with the same policy.
+    const revalidated = await fetch(`${base}/assets/index-BXV-oxvX.js`, { headers: { 'if-none-match': etag } })
+    expect([revalidated.status, revalidated.headers.get('cache-control'), revalidated.headers.get('etag')])
+      .toEqual([304, 'public, max-age=31536000, immutable', etag])
+
+    // A file outside the configured directory keeps revalidating, including a
+    // directory whose name merely starts with the configured one.
+    expect((await fetch(`${base}/app.js`)).headers.get('cache-control')).toBe('no-cache')
+    expect((await fetch(`${base}/assets-extra/keep.js`)).headers.get('cache-control')).toBe('no-cache')
   })
 })

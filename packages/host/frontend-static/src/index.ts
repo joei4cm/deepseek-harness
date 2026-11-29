@@ -10,15 +10,18 @@
  * index render (structured injection rows, then raw taps). Non-index assets
  * stay public; every file other than the index carries a weak ETag with
  * `cache-control: no-cache` and answers a matching `If-None-Match` with 304,
- * while the index carries no cache headers. The dist location is workspace
- * knowledge of the composing application, so `distIndex` is typically
- * supplied through a `!!js` expression, never hardcoded by a deployment.
+ * while the index carries no cache headers. A file in a configured
+ * content-addressed directory carries `cache-control: public, max-age=31536000,
+ * immutable` instead, because its name changes with its content. The dist
+ * location and the content-addressed directories are workspace knowledge of the
+ * composing application, so `distIndex` is typically supplied through a `!!js`
+ * expression, never hardcoded by a deployment.
  * @module @deepseek-ai/dsh-host-frontend-static
  */
 
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { dirname, extname, join, normalize, resolve, sep } from 'node:path'
+import { dirname, extname, join, normalize, relative, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { PeerScope } from '@deepseek-ai/dsh-client-connection'
@@ -34,10 +37,17 @@ export const inject = ['webServer', 'connection']
 export interface Config {
   /** Absolute path of index.html inside the dist root. */
   distIndex: string
+  /**
+   * Dist-relative directories whose files are content-addressed, so a browser
+   * may keep one for a year without asking the server again. A directory
+   * belongs here only when its file names change with their content.
+   */
+  immutableDirectories?: string[]
 }
 
 export const Config: z<Config> = z.object({
   distIndex: z.string().required(),
+  immutableDirectories: z.array(z.string()).default([]),
 })
 
 const HTML_MIME = 'text/html; charset=utf-8'
@@ -74,6 +84,28 @@ function bytesBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
   })
 }
 
+/** Cache header for a file a browser may keep without revalidating. */
+const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+
+/** Cache header for a file a browser revalidates on every use. */
+const REVALIDATE_CACHE_CONTROL = 'no-cache'
+
+/**
+ * Whether a dist file belongs to a configured content-addressed directory.
+ * @param target - absolute path of the served file.
+ * @param distRoot - absolute dist root directory.
+ * @param immutableDirectories - dist-relative directory names.
+ * @returns True when the file sits in one of those directories.
+ */
+function isImmutableFile(target: string, distRoot: string, immutableDirectories: readonly string[]): boolean {
+  if (immutableDirectories.length === 0) return false
+  const path = relative(distRoot, target).split(sep).join('/')
+  return immutableDirectories.some((directory) => {
+    const name = directory.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+    return name !== '' && (path === name || path.startsWith(`${name}/`))
+  })
+}
+
 /**
  * Answer one GET or HEAD dist request; the webserver answers any other method
  * with 405 before a resource runs. A malformed percent-escape or a filesystem
@@ -81,6 +113,8 @@ function bytesBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
  * @param request - the request; only its method and URL path are read.
  * @param distRoot - absolute dist root directory (resolved by the caller).
  * @param distIndex - absolute path of index.html inside distRoot.
+ * @param immutableDirectories - dist-relative directories whose files are
+ * content-addressed; their responses may be cached for a year.
  * @param renderIndex - present for index requests to turn the raw index.html
  * into the served document; omitted for ordinary static files.
  * @returns the dist response; a HEAD response carries the GET status and
@@ -90,6 +124,7 @@ function bytesBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
  */
 async function serveStatic(
   request: Request, distRoot: string, distIndex: string,
+  immutableDirectories: readonly string[],
   renderIndex?: (html: string) => string,
 ): Promise<Response> {
   const target = resolve(normalize(join(distRoot, decodeURIComponent(new URL(request.url).pathname))))
@@ -108,7 +143,10 @@ async function serveStatic(
     } else {
       body = await readFile(target)
       // Weak: gzip changes the transferred bytes.
-      const cache = { 'cache-control': 'no-cache', etag: `W/"${createHash('sha1').update(body).digest('base64url')}"` }
+      const cacheControl = isImmutableFile(target, distRoot, immutableDirectories)
+        ? IMMUTABLE_CACHE_CONTROL
+        : REVALIDATE_CACHE_CONTROL
+      const cache = { 'cache-control': cacheControl, etag: `W/"${createHash('sha1').update(body).digest('base64url')}"` }
       if (request.headers.get('if-none-match') === cache.etag) return new Response(null, { status: 304, headers: cache })
       headers = { 'content-type': MIME[extname(target)] ?? 'application/octet-stream', ...cache }
     }
@@ -130,6 +168,7 @@ async function serveStatic(
 export function apply(ctx: Context, config: Config): void {
   const distIndex = config.distIndex
   const distRoot = dirname(distIndex)
+  const immutableDirectories = config.immutableDirectories ?? []
   ctx.effect(() => ctx.webServer.registerFallback({
     auth: (request) => {
       const target = resolve(normalize(join(distRoot, decodeURIComponent(request.url.pathname))))
@@ -138,7 +177,7 @@ export function apply(ctx: Context, config: Config): void {
     resource: (request, peer) => {
       request.signal.throwIfAborted()
       const target = resolve(normalize(join(distRoot, decodeURIComponent(new URL(request.url).pathname))))
-      if (target !== distRoot && target !== distIndex) return serveStatic(request, distRoot, distIndex)
+      if (target !== distRoot && target !== distIndex) return serveStatic(request, distRoot, distIndex, immutableDirectories)
       // WebServer admits every index request before invoking this resource.
       const pagePeer = peer as PeerScope
       const render = (html: string): string => {
@@ -147,7 +186,7 @@ export function apply(ctx: Context, config: Config): void {
         return ctx.webServer.renderIndex(html, pagePeer)
           .replace(/<head(?:\s[^>]*)?>/i, open => `${open}<base href="./">`)
       }
-      return serveStatic(request, distRoot, distIndex, render)
+      return serveStatic(request, distRoot, distIndex, immutableDirectories, render)
     },
   }), 'frontend-static: fallback seat')
 }

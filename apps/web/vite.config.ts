@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -35,10 +36,14 @@ function brandFontLicense(): Plugin {
   return {
     name: 'dsh-brand-font-license',
     async generateBundle() {
+      const source = await readFile(src('../../packages/client/ui-theme/src/styles/Montserrat-OFL.txt'))
+      // The frontend server caches `assets/` as content-addressed, so the
+      // license copy takes a content hash like every other file there.
+      const digest = createHash('sha256').update(source).digest('base64url').slice(0, 8)
       this.emitFile({
         type: 'asset',
-        fileName: 'assets/fonts/Montserrat-OFL.txt',
-        source: await readFile(src('../../packages/client/ui-theme/src/styles/Montserrat-OFL.txt')),
+        fileName: `assets/fonts/Montserrat-OFL-${digest}.txt`,
+        source,
       })
     },
   }

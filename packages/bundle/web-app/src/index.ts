@@ -213,7 +213,11 @@ export function apply(ctx: Context, config: Config): void {
   /** The advertised root: the canonical `publicUrl`, or the listener's own origin. */
   const appRootUrl = (): string => publicUrl ?? ctx.webServer.getOrigin()
   ctx.provide('webApp', { getAdvertisedUrl: appRootUrl } satisfies WebApp)
-  ctx.plugin(FrontendStatic, { distIndex: internals.resolveDistIndex() })
+  // The frontend build names every file under `assets/` after its content
+  // (`apps/web/vite.config.ts` writes `assets/[name]-[hash][extname]`), so a
+  // browser may keep those files for a year without asking the server again.
+  // `preview/` stays revalidated: its packed VFS image keeps a fixed name.
+  ctx.plugin(FrontendStatic, { distIndex: internals.resolveDistIndex(), immutableDirectories: ['assets'] })
   if (config.surfaceContext) {
     ctx.inject(['shellEnv'], (runtimeCtx) => {
       runtimeCtx.shellEnv.register({

@@ -33,9 +33,11 @@ Compose this plugin in a browser-facing host that serves the built Web shell: it
 - name: '@deepseek-ai/dsh-host-frontend-static'
   config:
     distIndex: /absolute/path/to/dist/index.html
+    immutableDirectories:
+      - assets
 ```
 
-`distIndex` is an assembly fact of the composing application: [`dsh-web-app`](../../bundle/web-app/README.md) resolves it through the frontend package's exports and mounts this plugin; a deployment never hardcodes it.
+`distIndex` is an assembly fact of the composing application: [`dsh-web-app`](../../bundle/web-app/README.md) resolves it through the frontend package's exports and mounts this plugin; a deployment never hardcodes it. `immutableDirectories` names the dist directories whose files are content-addressed; [`dsh-web-app`](../../bundle/web-app/README.md) passes the `assets` directory of the frontend build. It stays empty for a dist whose file names survive a rebuild.
 
 ### What the server enforces
 
@@ -46,6 +48,8 @@ The served HTML carries one document base, `<base href="./">`, ahead of every in
 The fallback's synchronous `auth` selector requires `required` for root and configured-index requests and declares other files `anonymous`. WebServer centralizes admission through Connection before file serving; anonymous assets skip credential verification, not Connection's source policy. The resource receives the admitted Peer directly and captures it for index rendering without another authentication call. Token middleware handles the root Cookie exchange before routing. After reading index bytes, rendering checks that both request and Peer remain live.
 
 Browsers revalidate every served file except the index. Such a response carries `cache-control: no-cache` and a weak ETag built from a SHA-1 of the file's bytes, so a file whose content changes gets a new ETag even when its name stays the same; a request whose `If-None-Match` equals the current ETag receives an empty 304. The rendered index carries no cache headers.
+
+A file in a configured content-addressed directory carries `cache-control: public, max-age=31536000, immutable` instead of `no-cache`, because its name changes with its content and revalidating it costs a round trip per asset on every load. The ETag stays, so a conditional request still receives an empty 304.
 
 ### Observable failures
 
