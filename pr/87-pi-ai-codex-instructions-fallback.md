@@ -1,6 +1,6 @@
 ## Motivation
 
-上游 Discussion #14471 报告：对话压缩之后，约 10% 的回合里，助手回复正文以 `You are a helpful assistant.` 开头，之后才是正常内容（三个独立会话统计：压缩前 200+ 回合 0 次，压缩后 13/54、27/220、1/33 次）。报告方定位到 `@earendil-works/pi-ai` 的 Codex Responses 序列化器：当请求没有携带系统提示词时，`instructions` 字段落入硬编码的英文兜底句 `instructions || "You are a helpful assistant."`——一个会话日志从未记录过的模型可见输入，模型会把它复述进回复正文。
+上游 Discussion #14471 报告：对话压缩之后，约 10% 的回合里，助手回复正文以 `You are a helpful assistant.` 开头，之后才是正常内容（三个独立会话统计：压缩前 200+ 回合 0 次，压缩后 13/54、27/220、1/33 次），报告方的回合统计认为模型复述了这句兜底句。报告方定位到 `@earendil-works/pi-ai` 的 Codex Responses 序列化器：当请求没有携带系统提示词时，`instructions` 字段落入硬编码的英文兜底句 `instructions || "You are a helpful assistant."`——一个会话日志从未记录过的模型可见输入。报告方命名的路由为 `deepseek-account/deepseek-flash`、`workbuddy/deepseek-v4.1-flash`、`trae/deepseek-v4.1-flash`（是否经由该序列化器未被证实，见 Testing 的证据边界）。本分支移除该硬编码兜底——它本身违反「Model-visible ⟺ logged」约束：这句兜底句不来自任何会话事件，日志无法重建。
 
 Refs #14471
 
@@ -38,6 +38,11 @@ None。未新增或删除包，未增删运行时依赖；改动是对已锁定 
 - `pnpm patch-commit` 应用补丁后同命令：3 个测试全部通过；测试通过真实 `LlmRuntime` + 注册的 `PiAiAdapter` + 真实 Codex SSE mock server 断言请求体。
 - `pnpm exec vitest run packages/llm/llm-pi-ai/tests/ --maxWorkers=2`：26 个文件、537 个测试全部通过（含既有流式补丁与 Gemini 签名补丁的用例）。
 - 其他验证：`pnpm exec oxlint packages/llm/llm-pi-ai` 通过；`git diff --check` 通过；`pnpm run typecheck` 通过；`pnpm run test:docs` 通过（21/21）；`pnpm run doc-sync` 通过（43/43）；`pnpm run verify-translation-pairing --write packages/llm/llm-pi-ai/README.md` 重录配对。
+
+**Evidence limitations**:
+
+- 本地 mock 只证明请求体形态变化：未对真实 Codex 端点做过整轮请求，因此「真实端点接受省略后的 `instructions`」与「报告方观察到的复述随之消失」均未验证（Responses API 文档标记该字段可选；线上行为声明以此为限）。
+- 报告方命名的路由（`deepseek-account` / `workbuddy` / `trae`）未被证实经由 pi-ai 的 Codex Responses 序列化器。本分支消除的是该序列化器里唯一已知的硬编码兜底句（无系统提示词请求时的确定泄漏）；它是否就是报告方三个会话的复述来源，本分支未建立因果。
 
 ## AI Usage
 
