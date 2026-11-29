@@ -93,3 +93,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `83-session-reuse-stale-preset-generation.md` | `fix/session-reuse-stale-preset-generation` | upstream `master` `841f76d3c5` | `#14381` |
 | `84-subprocess-foreground-pgid-snapshot.md` | `fix/subprocess-foreground-pgid-snapshot` | upstream `master` `841f76d3c5` | `#6317` |
 | `85-inspector-fetch-accessor-observer.md` | `fix/inspector-fetch-accessor-observer` | upstream `master` `841f76d3c5` | `#13446` |
+| `86-workspace-missing-directory-session-create.md` | `fix/workspace-missing-directory-session-create` | upstream `master` `841f76d3c5` | `#14511` |
