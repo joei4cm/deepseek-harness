@@ -11,6 +11,8 @@ import { excelXmlCases, excelXmlFixture } from './excel-xml-fixture.ts'
 const require = createRequire(import.meta.url)
 const browserExcel = require('exceljs/dist/exceljs.js') as typeof ExcelJS
 const limits = EXCEL_DEFAULTS
+const officeDocumentType = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument'
+const drawingType = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing'
 
 describe.each([['Node', ExcelJS], ['browser bundle', browserExcel]] as const)('%s XML reader', (_name, parser) => {
   it.each(excelXmlCases)('preserves comments and Tables in %s', async (name) => {
@@ -82,12 +84,18 @@ it('preserves text split across escaped text and CDATA segments', async () => {
 
 it('finds a drawing owned by a part at the package root', () => {
   const archive = new XlsxPreviewArchive(new Uint8Array(zipSync({
-    '_rels/root.xml.rels': strToU8('<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="drawing.xml"/></Relationships>'),
+    '_rels/root.xml.rels': strToU8(`<Relationships><Relationship Type="${officeDocumentType}" Target="workbook.xml"/><Relationship Type="${drawingType}" Target="drawing.xml"/></Relationships>`),
+    'workbook.xml': strToU8('<workbook/>'),
     'drawing.xml': strToU8('<wsDr><chart/></wsDr>'),
     '_rels/drawing.xml.rels': strToU8('<Relationships/>'),
   })))
-  expect(Object.keys(unzipSync(archive.withoutDrawings()))).toEqual(['_rels/root.xml.rels'])
+  expect(Object.keys(unzipSync(archive.withoutDrawings()))).toEqual(['_rels/root.xml.rels', 'workbook.xml'])
   expect([...archive.unsupportedFeatures]).toEqual(['charts'])
+})
+
+it('rejects a package whose relationships name no workbook', () => {
+  const archive = new XlsxPreviewArchive(new Uint8Array(zipSync({ '_rels/root.xml.rels': strToU8('<Relationships/>') })))
+  expect(() => archive.withoutDrawings()).toThrow('Missing XLSX workbook part')
 })
 
 it('rejects a worksheet relationship with no target', async () => {
