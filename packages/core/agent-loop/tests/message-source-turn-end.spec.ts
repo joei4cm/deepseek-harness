@@ -26,6 +26,7 @@ import { MockAdapter, textResponse } from './mock-adapter.ts'
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     plugin: { kind: 'plugin'; plugin: string }
+    'plugin:highres-vision': { kind: 'plugin:highres-vision' }
   }
 }
 
@@ -74,7 +75,7 @@ describe('retired plugin message source in a turn', () => {
       content: [{ type: 'text', text: 'high-resolution reminder' }],
       source: retired,
     }
-    h.ctx.on('agent/pre-step', async (payload, next) => {
+    h.ctx.on('agent/pre-step', async (_payload, next) => {
       const decision = await next()
       return decision.kind === 'enter' ? { ...decision, messages: [...decision.messages, injected] } : decision
     })
@@ -119,7 +120,7 @@ describe('retired plugin message source in a turn', () => {
       content: [{ type: 'text', text: 'producer-owned reminder' }],
       source: { kind: 'plugin:highres-vision' },
     }
-    h.ctx.on('agent/pre-step', async (payload, next) => {
+    h.ctx.on('agent/pre-step', async (_payload, next) => {
       const decision = await next()
       return decision.kind === 'enter' ? { ...decision, messages: [...decision.messages, injected] } : decision
     })

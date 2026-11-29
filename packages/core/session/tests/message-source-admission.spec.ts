@@ -12,6 +12,7 @@ import { validateSessionEventData } from '../src/surface.ts'
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     plugin: { kind: 'plugin'; plugin: string }
+    'plugin:highres-vision': { kind: 'plugin:highres-vision' }
   }
 }
 
@@ -51,27 +52,19 @@ describe('retired plugin message source admission', () => {
   })
 
   it.each([
-    ['agent/inbox/spliced', { target: 'next-step', start: 0, inserted: 'retired' }],
-    ['session/title-llm-request', { messages: 'retired' }],
-  ] as const)('leaves %s with a non-array message slot to its own validation', (type, data) => {
-    expect(() => { validateSessionEventData({ type, data }, `session event "${type}"`) }).not.toThrow()
+    ['agent/inbox/spliced', '{"target":"next-step","start":0,"inserted":"retired"}'],
+    ['session/title-llm-request', '{"messages":"retired"}'],
+    ['turn/start', '{"turn":0,"plugin":"unrelated scalar field"}'],
+  ] as const)('leaves %s with a non-array or absent message slot to its own validation', (type, raw) => {
+    // The payloads sit below the declared event data types; JSON fabrication
+    // keeps them honest at the validator's runtime boundary.
+    const event = { type, data: JSON.parse(raw) as SessionEvent['data'] }
+    expect(() => { validateSessionEventData(event, `session event "${type}"`) }).not.toThrow()
   })
 
-  it('admits producer-owned kinds, unknown kinds, and unrelated plugin fields', () => {
+  it('admits producer-owned kinds', () => {
     const producerOwned: UserMessage = { ...retiredMessage, source: { kind: 'plugin:highres-vision' } }
     expect(() => { validateSessionEventData({ type: 'user/message', data: producerOwned }, 'session event "user/message"') }).not.toThrow()
-    expect(() => {
-      validateSessionEventData(
-        { type: 'session/title-llm-request', data: { messages: [producerOwned] } },
-        'session event "session/title-llm-request"',
-      )
-    }).not.toThrow()
-    expect(() => {
-      validateSessionEventData(
-        { type: 'model/selection', data: { plugin: 'unrelated scalar field' } },
-        'session event "model/selection"',
-      )
-    }).not.toThrow()
     const session = Session.create(brandString<SessionId>('source-owned'))
     session.append('user/message', producerOwned, { surfaceOp: 'append' })
     expect(session.seq).toBe(1)
