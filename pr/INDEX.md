@@ -100,3 +100,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `90-assistant-settlement-write-admission.md` | `fix/assistant-settlement-write-admission` | upstream `master` `841f76d3c5` | `#14512` |
 | `91-sdk-approval-display-reason.md` | `fix/sdk-approval-display-reason` | upstream `master` `841f76d3c5` | `#14517` |
 | `92-fork-default-reasoning-effort.md` | `fix/fork-default-reasoning-effort` | upstream `master` `841f76d3c5` | `#14527` |
+| `93-session-empty-tool-call-id-admission.md` | `fix/session-empty-tool-call-id-admission` | upstream `master` `841f76d3c5` | `#14529` |
