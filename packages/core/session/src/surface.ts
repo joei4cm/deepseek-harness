@@ -175,6 +175,7 @@ function admittedMessageSlots(type: string, data: Record<string, unknown>): read
     case 'user/message':
       return [data]
     case 'system/message':
+    case 'developer/message':
     case 'assistant/message':
     case 'tool/result':
       return [data['message']]

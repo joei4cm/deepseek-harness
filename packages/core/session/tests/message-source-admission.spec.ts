@@ -17,7 +17,7 @@ declare module '@deepseek-ai/dsh-llm' {
 
 const retired: MessageSource = { kind: 'plugin', plugin: 'highres-vision' }
 const id = brandString<MessageId>('m1')
-const content = [{ type: 'text', text: 'look at this' }]
+const content: UserMessage['content'] = [{ type: 'text', text: 'look at this' }]
 const retiredMessage: UserMessage = { id, role: 'user', content, source: retired }
 
 /** One declared message slot the retired wrapper can reach, as broad JSON the validator narrows. */
@@ -37,6 +37,7 @@ describe('retired plugin message source admission', () => {
   it.each<AdmittedSlot>([
     { type: 'user/message', data: retiredMessage },
     { type: 'system/message', data: { turn: 0, step: 0, message: { id, role: 'system', content, source: retired } } },
+    { type: 'developer/message', data: { turn: 0, step: 0, message: { id, role: 'developer', content, source: retired } } },
     { type: 'assistant/message', data: { turn: 0, step: 0, message: { id, role: 'assistant', content, source: retired } } },
     { type: 'tool/result', data: { message: { id, role: 'tool', content, source: retired, toolCallId: 'c1' } } },
     { type: 'agent/inbox/spliced', data: { target: 'next-step', start: 0, inserted: [retiredMessage] } },

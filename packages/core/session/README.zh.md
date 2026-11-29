@@ -131,7 +131,7 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 
 ### 追加校验
 
-每次追加都会使用共享的迭代式 `snapshotJsonValue()` 流程，对每个嵌套值只读取、校验并复制一次，因此有状态的 getter 无法给校验提供一个值、给存储提供另一个值。非无损 JSON 载荷（BigInt、循环、稀疏数组、`-0`、特殊原型）会在追加位置被拒绝，先于任何后端刷新。追加路径会构造每个 `SessionSeq`；surface 事件还会校验标记形态、被引用的源事件序号，以及替换的完整遮蔽节点覆盖。消息 source 与持久行的准入同一政策：已退役的 V3 `plugin` 包装在每个声明的消息槽位（`user/message`、`system/message`、`assistant/message`、`tool/result`、`agent/inbox/spliced` 的插入项，以及 `session/title-llm-request`）都会被拒绝，事件提交之前即以类型化的 `SessionMessageSourceError` 失败，无类型的生产者无法毒化持久写入队列。
+每次追加都会使用共享的迭代式 `snapshotJsonValue()` 流程，对每个嵌套值只读取、校验并复制一次，因此有状态的 getter 无法给校验提供一个值、给存储提供另一个值。非无损 JSON 载荷（BigInt、循环、稀疏数组、`-0`、特殊原型）会在追加位置被拒绝，先于任何后端刷新。追加路径会构造每个 `SessionSeq`；surface 事件还会校验标记形态、被引用的源事件序号，以及替换的完整遮蔽节点覆盖。消息 source 与持久行的准入同一政策：已退役的 V3 `plugin` 包装在每个声明的消息槽位（`user/message`、`system/message`、`developer/message`、`assistant/message`、`tool/result`、`agent/inbox/spliced` 的插入项，以及 `session/title-llm-request`）都会被拒绝，事件提交之前即以类型化的 `SessionMessageSourceError` 失败，无类型的生产者无法毒化持久写入队列。
 
 ### 共享恢复逻辑
 

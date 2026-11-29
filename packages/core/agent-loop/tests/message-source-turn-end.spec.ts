@@ -1,6 +1,11 @@
 /** A pre-step message naming the retired `plugin` source ends the turn with its stable code. */
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import * as CheckpointPolicy from '@deepseek-ai/dsh-session-checkpoint-policy'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
@@ -24,14 +29,18 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
-const contexts: Context[] = []
+const fixtures: { ctx: Context; root?: string }[] = []
 afterEach(async () => {
-  for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
+  for (const { ctx, root } of fixtures.splice(0)) {
+    try { await ctx.fiber.dispose() } finally { if (root) await rm(root, { recursive: true, force: true }) }
+  }
 })
 
-async function harness() {
+async function harness(persistent = false) {
   const ctx = new Context()
-  contexts.push(ctx)
+  const fixture: { ctx: Context; root?: string } = { ctx }
+  fixtures.push(fixture)
+  if (persistent) fixture.root = await mkdtemp(join(tmpdir(), 'dsh-source-turn-'))
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
@@ -39,6 +48,10 @@ async function harness() {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
+  if (fixture.root) {
+    await ctx.plugin(JsonlSessionPersistence, { root: fixture.root, compression: 'none' })
+    await ctx.plugin(CheckpointPolicy)
+  }
   await ctx.plugin(AgentLoop, { agents: [] })
   ctx.llm.registerAdapter(['capable'], new MockAdapter(Array.from({ length: 4 }, () => textResponse('ok'))))
   const agent = await ctx.agentLoop.create(brandString<SessionId>('source-turn'), { provider: 'capable', model: 'model' })
@@ -73,6 +86,29 @@ describe('retired plugin message source in a turn', () => {
     if (reason?.kind === 'error') expect(reason.error.message).toContain('source kind "plugin" is retired')
     expect(events.filter(event => event.type === 'turn/end')).toHaveLength(1)
     expect(h.agent.session.deriveMessages().some(message => message.source.kind === 'plugin')).toBe(false)
+  })
+
+  it('flushes and reopens the failed turn without the invalid message', async () => {
+    const h = await harness(true)
+    const injected: UserMessage = {
+      id: brandString<MessageId>('injected-durable'), role: 'user',
+      content: [{ type: 'text', text: 'reminder' }], source: { kind: 'plugin', plugin: 'legacy' },
+    }
+    h.ctx.on('agent/pre-step', async (_payload, next) => {
+      const decision = await next()
+      return decision.kind === 'enter' ? { ...decision, messages: [...decision.messages, injected] } : decision
+    })
+    await send(h.agent, 'hello')
+    await h.ctx.sessions.flush(h.agent.session)
+    const handle = await h.ctx.sessionPersistence.open(h.agent.session.id, 'read')
+    try {
+      const { events } = await handle.read()
+      expect(events.find(event => event.type === 'turn/end')?.data.reason)
+        .toMatchObject({ kind: 'error', error: { code: 'INVALID_MESSAGE_SOURCE' } })
+      expect(JSON.stringify(events)).not.toContain('injected-durable')
+    } finally {
+      await handle.close()
+    }
   })
 
   it('keeps a producer-owned kind flowing through the same boundary', async () => {

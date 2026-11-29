@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/turn-error-message-source/guide.md
+/:
+  en: f4b7d04cfd615362
+  zh: 8923fddc3582051a
+/update-turn-error-handling-and-plugin-message-sources:
+  en: 335366d41fa06fd1
+  zh: da7903d31a104c63
+/update-turn-error-handling-and-plugin-message-sources/change:
+  en: 57ca7838959265b0
+  zh: 0ad4bbd204c4e051
+/update-turn-error-handling-and-plugin-message-sources/migration:
+  en: 367577cb10c48320
+  zh: bea153d0556c59ee
