@@ -1528,3 +1528,35 @@ describe('disposal and cancellation during pre-step assembly', () => {
     expect(adapter.requests).toHaveLength(0)
   })
 })
+
+describe('a provider tool call with an empty id is refused before it reaches the log', () => {
+  it('ends the turn as an error without committing the assistant message or its dispatch', async () => {
+    // The released session reader rejects a stored tool call with an empty id, so
+    // admitting it would make the whole log unreadable. Admission refuses instead.
+    const adapter = new MockAdapter([[
+      { type: 'block-start', index: 0, blockType: 'tool-call' },
+      { type: 'block-end', index: 0, block: { type: 'tool-call', id: brandString<ToolCallId>(''), name: 'echo', arguments: '{}' } },
+      { type: 'usage', usage: { inputTokens: 5, outputTokens: 5 } },
+      { type: 'finish', reason: { kind: 'tool-calls' } },
+    ]])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('empty-call-id'), { provider: 'mock', model: 'mock' })
+    ctx.tools.register(defineContentToolFixture({
+      name: 'echo',
+      description: 'echoes its input',
+      parameters: {},
+      async execute() { return [{ type: 'text', text: 'echoed' }] },
+    }))
+
+    send(agent, 'go')
+    await waitForIdle(ctx, agent)
+
+    const events = agent.session.snapshotEvents()
+    expect(events.some(event => event.type === 'assistant/message')).toBe(false)
+    expect(events.some(event => event.type === 'tool/call')).toBe(false)
+    const turnEnd = events.find(event => event.type === 'turn/end')
+    const reason = turnEnd?.type === 'turn/end' ? turnEnd.data.reason : undefined
+    expect(reason).toMatchObject({ kind: 'error', error: { code: 'UNKNOWN' } })
+    expect(reason?.kind === 'error' ? reason.error.message : '').toContain('assistant tool call requires a nonempty id')
+  })
+})

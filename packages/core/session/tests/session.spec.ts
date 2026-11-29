@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createDeveloperMessage, createSystemMessage, createUserMessage, type ToolCallId, createMessage, createToolResultMessage, type MessageId, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createDeveloperMessage, createSystemMessage, createUserMessage, type ToolCallId, createMessage, createToolResultMessage, type MessageId, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import SessionStore, {
@@ -352,6 +352,21 @@ describe('Session', () => {
         message: 'message must have model source',
       },
       {
+        name: 'assistant tool call id',
+        event: {
+          type: 'assistant/message', seq: 0, time: 1, surfaceOp: 'append',
+          data: {
+            turn: 1,
+            step: 1,
+            message: {
+              ...assistant,
+              content: [{ type: 'tool-call', id: '', name: 'bash', arguments: '{}' }],
+            },
+          },
+        },
+        message: 'assistant tool call requires a nonempty id',
+      },
+      {
         name: 'tool source',
         event: {
           type: 'tool/result', seq: 0, time: 1, surfaceOp: 'append',
@@ -660,6 +675,34 @@ describe('Session', () => {
       .toThrow(/surface-eligible and requires a surfaceOp marker/)
     // The rejected append never entered the log (only turn/start is present).
     expect(session.snapshotEvents()).toHaveLength(1)
+  })
+
+  it('refuses an assistant tool call with an empty id, matching the released reader', () => {
+    const session = Session.create(brandString<SessionId>('empty-tool-call-id'))
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    const message = createAssistantMessage({
+      content: [
+        { type: 'text', text: 'calling' },
+        { type: 'tool-call', id: brandString<ToolCallId>(''), name: 'bash', arguments: '{}' },
+      ],
+      source: { provider: 'mock', model: 'mock' },
+    })
+    expect(() => session.append('assistant/message', { turn: 1, step: 1, message, stream: [] }, { surfaceOp: 'append' }))
+      .toThrow('assistant tool call requires a nonempty id')
+    // The rejected append never entered the log, so every earlier event stays readable.
+    expect(session.snapshotEvents()).toHaveLength(2)
+    expect(session.snapshotEvents().every(event => event.type !== 'assistant/message')).toBe(true)
+  })
+
+  it('refuses a tool dispatch whose callId is empty, matching the released reader', () => {
+    const session = Session.create(brandString<SessionId>('empty-call-id'))
+    session.append('turn/start', { turn: 1 })
+    session.append('step/start', { turn: 1, step: 1 })
+    expect(() => session.append('tool/call', {
+      turn: 1, step: 1, callId: brandString<ToolCallId>(''), name: 'bash', arguments: '{}',
+    })).toThrow('tool call requires a nonempty callId')
+    expect(session.snapshotEvents()).toHaveLength(2)
   })
 
   it('accepts dense arrays and nested plain objects', () => {

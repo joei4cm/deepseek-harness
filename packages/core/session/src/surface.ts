@@ -157,11 +157,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Reject noncanonical request-header fields, developer roles/content, and contradictory tool failure metadata.
- * This does not validate complete event payloads or embedded provider streams.
+ * Reject noncanonical request-header fields, developer roles/content, contradictory tool failure
+ * metadata, and tool calls without an identity. This does not validate complete event payloads or
+ * embedded provider streams.
  * @param event - event whose locally related payload fields are inspected.
  * @param subject - event location to include in validation errors.
- * @throws when request-header fields, developer roles/content, or tool failure metadata are invalid.
+ * @throws when request-header fields, developer roles/content, tool failure metadata, or a tool-call
+ *   identity is invalid.
  */
 export function validateSessionEventData(
   event: Pick<SessionEvent, 'type' | 'data'>,
@@ -178,6 +180,16 @@ export function validateSessionEventData(
         && message['content'].some((block: unknown) => isRecord(block)
           && (block['type'] === 'tool-addition' || block['type'] === 'tool-removal'))) {
         throw new Error(`${subject} tool-change blocks require developer role`)
+      }
+      // An assistant tool call with an empty id is rejected by the released-format
+      // reader, which makes the whole stored log unreadable.
+      if (event.type === 'assistant/message' && Array.isArray(message['content'])) {
+        for (const block of message['content']) {
+          if (!isRecord(block) || block['type'] !== 'tool-call') continue
+          if (typeof block['id'] !== 'string' || block['id'].length === 0) {
+            throw new Error(`${subject} assistant tool call requires a nonempty id`)
+          }
+        }
       }
       if (event.type === 'developer/message' && Array.isArray(message['content'])) {
         let hasAdditions = false
@@ -208,6 +220,12 @@ export function validateSessionEventData(
     const defaults = header['adapterDefaults']
     if (isRecord(defaults) && Object.keys(defaults).length === 0) {
       throw new Error(`${subject} must omit empty adapterDefaults`)
+    }
+  } else if (event.type === 'tool/call') {
+    // The dispatch repeats the advertised call id; an empty one is rejected on read.
+    if (!isRecord(data)) throw new Error(`${subject} data must be an object`)
+    if (typeof data['callId'] !== 'string' || data['callId'].length === 0) {
+      throw new Error(`${subject} tool call requires a nonempty callId`)
     }
   } else if (event.type === 'tool/result') {
     if (!isRecord(data)) throw new Error(`${subject} data must be an object`)
