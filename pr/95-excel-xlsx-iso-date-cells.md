@@ -13,7 +13,7 @@ None。`XlsxPreviewArchive` 与新增的 `xlsx-dates.ts` 都是包内部模块�
 **Behavior changes**:
 
 - XLSX 预览副本在解析前，把每个 `t="d"`（ISO 8601）日期单元格的值改写为该日期在工作簿自身日期系统（1900 或 1904）下的序列号；改写发生在内存副本里，源文件字节与未改动的部件原样保留。
-- 日期系统从包关系解析出的工作簿部件读取（`workbookPr/@date1904`），因此工作簿部件位于非常规路径（如 `xl/book-main.xml`）的文件同样正确。
+- 日期系统从包关系解析出的工作簿部件读取（`workbookPr/@date1904`）；工作表关系按 OPC 的 ASCII 大小写等价匹配，日期单元格支持 XML 命名空间前缀。
 - ISO 值支持仅日期、墙钟时间、小数秒、时区后缀（按字面墙钟读取，因为序列号本身不带时区）以及写入器常见的 CDATA 包裹；带公式的日期单元格缓存结果同样被改写。
 - 无法读作日期的 `t="d"` 值（如 `2026-02-30`、非 ISO 文本、空值）使预览以 `invalid` 失败，而不是显示一个文件从未声明的日期。
 - 包根 `_rels/.rels` 此前不被关系遍历匹配（正则要求文件名至少一个字符），现在也会解析；因此缺少工作簿关系的包在副本阶段即以 `invalid` 失败，与 ExcelJS 自身的 `Expected one workbook relationship` 结果一致。
@@ -49,7 +49,8 @@ None。`XlsxPreviewArchive` 与新增的 `xlsx-dates.ts` 都是包内部模块�
 
 **Test entries**（本地运行，分支 `fix/excel-xlsx-iso-date-cells`，基于 upstream `master` `841f76d3c5`；无 CI 证据——上游不接受外部 PR，分支在 fork）：
 
-- `TMPDIR=<repo>/.artifacts/tmp NODE_OPTIONS='--max-old-space-size=4096' pnpm exec vitest run packages/client/ui-sidebar-documentpreview --maxWorkers=2`：60 个测试文件、659 个测试全部通过。（本机 `/tmp` tmpfs 已满时同一命令会以 `Unknown system error -122, write` 大面积失败，与本改动无关；换到有空间的临时目录后全部通过。）
+- 较早版本 `4f7b96a958`：`TMPDIR=<repo>/.artifacts/tmp NODE_OPTIONS='--max-old-space-size=4096' pnpm exec vitest run packages/client/ui-sidebar-documentpreview --maxWorkers=2`，60 个测试文件、659 个测试通过。本机 `/tmp` 空间不足，故使用上述临时目录。
+- 后续边界修正 `22ea5fec04`：7 个 Excel 测试文件共 140 项通过、两个修改模块的语句/分支/函数/行覆盖率均 100%；随后增强命名空间端到端断言并单独复跑 `excel-epoch.client.spec.ts`，17 项通过。推送钩子的 5 项 typecheck 通过。
 - 覆盖率（仅改动的两个模块）：`pnpm exec vitest run <上述 7 个 excel 规格> --coverage --coverage.include='.../xlsx-dates.ts' --coverage.include='.../xlsx-archive.ts' --maxWorkers=2`：语句、分支、函数、行均 100%。
 - 负向对照：把 `xlsx-archive.ts` 的改写调用临时替换为不改写后运行 `pnpm exec vitest run packages/client/ui-sidebar-documentpreview/tests/excel-epoch.client.spec.ts --maxWorkers=2`，11 个用例中 9 个如期失败，首个失败显示 `m: '1905-07-18'`（期望 `m: '2026-11-07'`）；随后恢复修复并复跑通过。
 - `pnpm exec oxlint packages/client/ui-sidebar-documentpreview/src/client/excel packages/client/ui-sidebar-documentpreview/tests/excel-epoch.client.spec.ts packages/client/ui-sidebar-documentpreview/tests/excel-xml.client.spec.ts` 与 `git diff --check` 通过。

@@ -12,7 +12,7 @@ We did reproduce a related failure in the opposite direction: ExcelJS 4.4.0 read
 
 Fork branch `fix/excel-xlsx-iso-date-cells` restates these ISO values in the in-memory preview copy as serials in the workbook's date system before ExcelJS reads them. It leaves the source file unchanged and rejects the tested unreadable date values. The added tests cover both epochs, time and fractional seconds, offsets interpreted as wall-clock time, CDATA, and UTF-16 worksheet parts.
 
-Local verification passed: 659 package tests, documentation gates, typecheck, lint, and the package bundle. Disabling the restatement made 9 of the 11 new tests fail. There is no upstream PR or CI result for the fork branch.
+On the earlier revision, 659 package tests and documentation gates passed; disabling the restatement made 9 of the original 11 tests fail. After the later namespace, path case, and invalid-time corrections, 140 focused Excel tests, lint, typecheck, and the package bundle passed; the namespace end-to-end assertion also passed in a subsequent focused run. There is no upstream PR or CI result for the fork branch.
 
 ## 中文
 
@@ -22,4 +22,4 @@ Local verification passed: 659 package tests, documentation gates, typecheck, li
 
 Fork 分支 `fix/excel-xlsx-iso-date-cells` 在 ExcelJS 读取之前，将内存预览副本中的 ISO 日期改写为工作簿日期系统对应的序列号；源文件不变，测试覆盖的不可读取日期会被拒绝。新增测试覆盖两种纪元、时间和小数秒、按字面墙钟解释的时区偏移、CDATA 与 UTF-16 工作表部件。
 
-本地验证通过：包内 659 个测试、文档门禁、typecheck、lint 和包构建。停用改写后，11 个新增用例中有 9 个失败。该 fork 分支没有上游 PR 或 CI 结果。
+较早版本的包内 659 个测试和文档门禁通过；停用改写后，原先 11 个新增用例中有 9 个失败。随后修正命名空间、路径大小写和非法时间后，140 个 Excel 聚焦测试、lint、typecheck 和包构建通过；此后补充的命名空间端到端断言也在单独复跑中通过。该 fork 分支没有上游 PR 或 CI 结果。
