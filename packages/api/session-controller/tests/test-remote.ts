@@ -107,6 +107,7 @@ export interface TestSessionRemoteDefaults {
   readonly openFileApplication?: SessionControllerInternals['openFileApplication']
   readonly revealPath?: (path: string, signal: AbortSignal) => Promise<void>
   readonly canOpenPath?: () => boolean
+  readonly hostPlatform?: NodeJS.Platform
   readonly listWorkSliceMs?: number
 }
 
@@ -329,6 +330,7 @@ async function installControllers(
         ...defaults.openFileApplication === undefined ? {} : { openFileApplication: defaults.openFileApplication },
         ...defaults.revealPath === undefined ? {} : { revealPath: defaults.revealPath },
         ...defaults.canOpenPath === undefined ? {} : { canOpenPath: defaults.canOpenPath },
+        ...defaults.hostPlatform === undefined ? {} : { hostPlatform: defaults.hostPlatform },
       },
     )
     await controller.initialize()

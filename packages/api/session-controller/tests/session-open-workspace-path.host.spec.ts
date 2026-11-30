@@ -1,6 +1,8 @@
 import { resolve } from 'node:path'
 import * as nativeCommand from '@deepseek-ai/dsh-native-command'
 import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { FsTargetKey } from '@deepseek-ai/dsh-fs'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session'
@@ -84,6 +86,26 @@ describe('session/openWorkspacePath', () => {
     await remote.openWorkspacePath({ path: '/workspace/result.html' })
     await remote.openWorkspacePath({ path: 'result.html' })
     expect(openPath.mock.calls.map(call => call[0])).toEqual([resolve('/workspace/result.html'), resolve('result.html')])
+  })
+
+  it('opens a drive path that carries a stray leading slash as the drive path it names', async () => {
+    const ctx = await context()
+    const openPath = vi.fn(async (_path: string, _signal: AbortSignal) => {})
+    const remote = await createSessionTestRemote(ctx, {
+      defaultModelSelection: () => ({ provider: 'p', model: 'm' }),
+      cwd: '/default',
+      hostPlatform: 'win32',
+      openPath,
+    })
+    vi.spyOn(ctx.fs, 'processPathFromHostPath').mockReturnValue('D:\\repo\\file.txt')
+    vi.spyOn(ctx.fs, 'resolve').mockResolvedValue({
+      targetKey: brandString<FsTargetKey>('D:\\repo\\file.txt'),
+      displayPath: 'D:\\repo\\file.txt',
+    })
+
+    await expect(remote.openWorkspacePath({ path: '/D:/repo/file.txt' }))
+      .resolves.toMatchObject({ ok: true, value: { opened: true } })
+    expect(openPath).toHaveBeenCalledWith('D:\\repo\\file.txt', expect.anything())
   })
 
   it('rejects empty paths before opening anything', async () => {

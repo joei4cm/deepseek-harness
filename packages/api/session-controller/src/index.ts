@@ -1,7 +1,7 @@
 /** Session Remote owner: cold reads, explicit Agent commands, and live control state. */
 
 import { hostname } from 'node:os'
-import { resolve } from 'node:path'
+import { posix, win32 } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -23,6 +23,7 @@ import {
 } from './agent.ts'
 import { SessionCommandController, hasPromptContent } from './commands.ts'
 import { resolveSessionResource } from './session-resource.ts'
+import { normalizeDrivePath } from './drive-path.ts'
 import { SessionControlController } from './control.ts'
 import { HistoryController } from './history/controller.ts'
 import { StateController } from './state/controller.ts'
@@ -102,6 +103,8 @@ export interface SessionControllerInternals {
   readonly revealPath?: (path: string, signal: AbortSignal) => Promise<void>
   /** Native handoff availability probe. */
   readonly canOpenPath?: () => boolean
+  /** Host platform that reads a path a caller spelled. */
+  readonly hostPlatform?: NodeJS.Platform
 }
 
 /** Host service backing the generated `ctx.remote.session` namespace. */
@@ -140,6 +143,7 @@ export class SessionController extends TypertRemoteService {
   private readonly openFileApplication: typeof openNativeFileApplication
   private readonly revealPath: (path: string, signal: AbortSignal) => Promise<void>
   private readonly canOpenPath: () => boolean
+  private readonly hostPlatform: NodeJS.Platform
   private readonly listWorkSliceMs: number
   private readonly promotions = new Set<Promise<void>>()
 
@@ -157,6 +161,7 @@ export class SessionController extends TypertRemoteService {
     this.revealPath = internals.revealPath ?? revealNativePath
     this.canOpenPath = internals.canOpenPath
       ?? (() => config.nativeOpen ?? (internals.openPath !== undefined || canOpenNativePath()))
+    this.hostPlatform = internals.hostPlatform ?? process.platform
   }
 
   protected async [Service.init](): Promise<void> {
@@ -396,7 +401,8 @@ export class SessionController extends TypertRemoteService {
   private async verifyDesktopPath(path: string, signal: AbortSignal): Promise<string> {
     if (path.length === 0) throw new RemoteError('gateway/bad-request', 'A non-empty file path is required', {})
     signal.throwIfAborted()
-    const hostPath = resolve(path)
+    const pathApi = this.hostPlatform === 'win32' ? win32 : posix
+    const hostPath = pathApi.resolve(normalizeDrivePath(path, this.hostPlatform))
     const { fs } = this.ctx
     const mapped = fs.processPathFromHostPath(hostPath)
     if (mapped === undefined || fs.processPath(await fs.resolve(mapped, { signal })) !== hostPath) {
