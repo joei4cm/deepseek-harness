@@ -103,3 +103,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `93-session-empty-tool-call-id-admission.md` | `fix/session-empty-tool-call-id-admission` | upstream `master` `841f76d3c5` | `#14529` |
 | `94-frontend-static-immutable-assets.md` | `fix/frontend-static-immutable-assets` | upstream `master` `841f76d3c5` | `#14513` |
 | `95-excel-xlsx-iso-date-cells.md` | `fix/excel-xlsx-iso-date-cells` | upstream `master` `841f76d3c5` | `#14520` |
+| `96-tool-result-pruner-open-turn-guard.md` | `fix/tool-result-pruner-open-turn-guard` | upstream `master` `841f76d3c5` | `#14571` |
