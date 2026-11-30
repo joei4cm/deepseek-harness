@@ -1,6 +1,6 @@
 # #14612 — dsh-atomic-write：崩溃留下的 PID 1 锁永不被接管（草稿，未发布）
 
-Status: 认领评论未能发布（权限分类器要求针对 #14612 的明确授权）；本回复草稿等待明确授权后再发布。
+Status: 认领评论与中英文回复均已发布（2026-11-30）；认领评论：https://github.com/deepseek-ai/deepseek-harness/discussions/14612#discussioncomment-20028281；回复：https://github.com/deepseek-ai/deepseek-harness/discussions/14612#discussioncomment-20028289。
 
 Scope: 本回复只覆盖 `withFileLock` 的接管判定：同 PID 的遗留锁如何被识别为已死前任的锁。不改锁文件格式，不涉及 dshmarket、凭据存储的其余行为，也不改变跨主机或跨 PID 命名空间的限制。
 
