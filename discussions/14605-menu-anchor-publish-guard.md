@@ -1,6 +1,6 @@
 # #14605 — ui-primitives Menu：无依赖数组的锚点 effect 每次渲染都写 state（草稿，未发布）
 
-Status: 认领评论待授权（需用户对 #14605 单独授权）；本回复草稿未发布。
+Status: 认领评论已发布（2026-12-01）：https://github.com/deepseek-ai/deepseek-harness/discussions/14605#discussioncomment-20032445 ；本回复草稿未发布。
 
 Scope: 本回复只覆盖 `packages/client/ui-primitives/src/client/Menu.tsx` 中外置锚点的发布路径：锚点元素不变时不再重复写 state。它不改变菜单的定位、可见性、焦点与键盘行为，也不涉及 React 版本、宿主应用的 store 实现或其他包的同类写法。
 
