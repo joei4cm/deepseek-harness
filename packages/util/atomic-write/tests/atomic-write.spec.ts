@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -108,6 +108,11 @@ function probeExited(pids: readonly number[] = [EXITED_PID], responses = Infinit
 function record(pid: number): string {
   return `${String(pid)}\n`
 }
+
+/**
+ * A file time older than this process started, so a lock stamped with it names a holder that is gone.
+ */
+const staleTime = new Date(Date.now() - 60_000)
 
 /** Resolve once the lockfile exists, so contention is measured against a held lock. */
 async function waitForLock(lockPath: string): Promise<void> {
@@ -305,6 +310,7 @@ describe('withFileLock', () => {
   })
 
   // Windows reissues an exited PID almost at once, so the real probe runs on POSIX only.
+  // Windows reissues an exited PID almost at once, so the real probe runs on POSIX only.
   it.skipIf(process.platform === 'win32')('takes over the lock of a process that really exited', async () => {
     const dir = await scratch()
     const target = join(dir, 'document')
@@ -313,6 +319,32 @@ describe('withFileLock', () => {
     await writeFile(`${target}.lock`, record(child.pid as number))
 
     await expect(withFileLock(target, async () => 'acquired', { waitMs: 0 })).resolves.toBe('acquired')
+  })
+
+  it('takes over the lock a crashed predecessor left under this process\'s own PID', async () => {
+    // A container restarts its only process as PID 1, so the lock a killed
+    // incarnation left names the PID the next incarnation reads.
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    const lockPath = `${target}.lock`
+    await writeFile(lockPath, record(process.pid))
+    await utimes(lockPath, staleTime, staleTime)
+
+    await expect(withFileLock(target, async () => 'acquired', { waitMs: 0 })).resolves.toBe('acquired')
+    expect(await readdir(dir)).toEqual([])
+  })
+
+  it('keeps a lock this process holds while a second writer waits for it', async () => {
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    let release = (): void => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const holder = withFileLock(target, async () => { await held })
+    await waitForLock(`${target}.lock`)
+
+    await expect(withFileLock(target, async () => {}, { waitMs: 50 })).rejects.toThrow(/timed out waiting for the writer lock/)
+    release()
+    await holder
   })
 
   it('admits one contender at a time when several take over the same exited holder', async () => {

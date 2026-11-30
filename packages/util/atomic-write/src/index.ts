@@ -7,7 +7,8 @@
  * writers of one file through a `wx`-created `<file>.lock` sibling, so a
  * read-modify-write cycle can never resurrect a state another writer just
  * replaced; readers stay lock-free because the rename commit is atomic. A lock
- * whose recorded holder process no longer exists is taken over.
+ * whose recorded holder process no longer exists is taken over, including one
+ * a crashed predecessor left behind under this process's own PID.
  * @module @deepseek-ai/dsh-atomic-write
  */
 
@@ -109,15 +110,36 @@ async function isLockContention(error: unknown, lockPath: string): Promise<boole
   }
 }
 
-/** Whether the holder a `<pid>\n` record names is proven gone: a signal probe finds no such process. */
-function holderExited(record: string): boolean {
+/**
+ * The margin a lock file's timestamp must fall below this process's start by before a lock naming this
+ * process is read as a crashed predecessor's. A filesystem that stores file times only to the second (or to
+ * two seconds, as FAT does) truncates a fresh lock's time below the moment the process started, so the
+ * margin covers that truncation and the coarse clock a filesystem samples file times from.
+ */
+const SAME_PID_STALE_MARGIN_MS = 2_000
+
+/** This process's start on the wall clock; recomputed per check so a clock adjustment moves both ends together. */
+function processStartedAt(): number {
+  return Date.now() - process.uptime() * 1000
+}
+
+/**
+ * Whether the holder a `<pid>\n` record names is proven gone: a signal probe finds no such process, or the
+ * record names this process while the lock file is older than it. A live process cannot hold a lock older
+ * than its own start, so such a file names a crashed predecessor that held the same PID — a container
+ * restarts its only process as PID 1 again.
+ * @param record The lock file's content.
+ * @param mtimeMs The lock file's modification time.
+ */
+function holderExited(record: string, mtimeMs: number): boolean {
   // Any other content is being written or was cut short, which proves nothing about its holder.
   if (!/^\d+\n$/.test(record)) return false
   const pid = Number(record.trim())
   // PID 0 addresses the caller's process group, and the probe accepts only positive int32 PIDs.
   if (pid === 0 || pid > 0x7fffffff) return false
-  // This process is running; a runtime whose probe cannot see itself must not take over its own lock.
-  if (pid === process.pid) return false
+  // This process is running; a lock it created is not older than the process, and a runtime whose probe
+  // cannot see itself must not take over its own lock either.
+  if (pid === process.pid) return mtimeMs < processStartedAt() - SAME_PID_STALE_MARGIN_MS
   try {
     process.kill(pid, 0)
     return false
@@ -127,10 +149,17 @@ function holderExited(record: string): boolean {
   }
 }
 
-/** The lock file's content, or undefined when it cannot be read. */
-async function readLockRecord(lockPath: string): Promise<string | undefined> {
+/** The lock file's content and modification time, or undefined when it cannot be read. */
+interface LockState {
+  readonly record: string
+  readonly mtimeMs: number
+}
+
+/** The lock file's record and timestamp, or undefined when either cannot be read. */
+async function readLockState(lockPath: string): Promise<LockState | undefined> {
   try {
-    return await readFile(lockPath, 'utf8')
+    const [record, { mtimeMs }] = await Promise.all([readFile(lockPath, 'utf8'), lstat(lockPath)])
+    return { record, mtimeMs }
   } catch (error) {
     // A lock that vanished, or that Windows is still deleting, proves nothing about a holder.
     void error
@@ -149,9 +178,9 @@ async function readLockRecord(lockPath: string): Promise<string | undefined> {
  * @returns Whether this call removed the dead holder's lock.
  */
 async function takeOverExitedLock(lockPath: string): Promise<boolean> {
-  const record = await readLockRecord(lockPath)
-  if (record === undefined || !holderExited(record)) return false
-  const claim = `${lockPath}.takeover-${createHash('sha256').update(record).digest('hex').slice(0, 16)}`
+  const state = await readLockState(lockPath)
+  if (state === undefined || !holderExited(state.record, state.mtimeMs)) return false
+  const claim = `${lockPath}.takeover-${createHash('sha256').update(state.record).digest('hex').slice(0, 16)}`
   try {
     await writeFile(claim, `${process.pid}\n`, { mode: 0o600, flag: 'wx' })
   } catch (error) {
@@ -161,7 +190,8 @@ async function takeOverExitedLock(lockPath: string): Promise<boolean> {
     throw error
   }
   try {
-    if (await readLockRecord(lockPath) !== record || !holderExited(record)) return false
+    const current = await readLockState(lockPath)
+    if (current === undefined || current.record !== state.record || !holderExited(current.record, current.mtimeMs)) return false
     try {
       await rm(lockPath, { force: true })
     } catch (error) {
@@ -240,11 +270,13 @@ export class FileLockError extends HarnessError {
  * because the holder can release before the probe; a repeated unconfirmed
  * permission error is rethrown. The lock records its holder's PID. A contender
  * removes the lock and retries at once when no process with that PID exists
- * (`ESRCH`); any other lock, including one whose holder exists under another
- * user (`EPERM`) or whose record is incomplete, is waited for. Contention backs
- * off exponentially and times out after the deadline. A holder whose PID a
- * live process reused keeps its lock until an operator removes it. Takeover
- * proves only that the recorded process exited: an operation that starts other
+ * (`ESRCH`), or when the record names this process while the lock file is older
+ * than this process started (a crashed predecessor held the same PID, as PID 1
+ * does across container restarts); any other lock, including one whose holder
+ * exists under another user (`EPERM`) or whose record is incomplete, is waited
+ * for. Contention backs off exponentially and times out after the deadline. A
+ * holder whose PID another live process reused keeps its lock until an operator
+ * removes it. Takeover proves only that the recorded process exited: an operation that
  * writers must stop them with it or leave its successor a way to find them.
  * PIDs are compared on the contender's host, so writers on other hosts or in
  * other PID namespaces sharing the file are unsupported and could both hold
