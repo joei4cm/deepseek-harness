@@ -8,7 +8,7 @@
  * control-stream projection routing pre- and post-instantiation, the list
  * rows' title projection).
  */
-import { describe, expect } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { ok, type RemoteMock } from '@deepseek-ai/dsh-remote-mock'
@@ -237,6 +237,42 @@ describe('manager frame routing', () => {
       type: 'projection', sessionId: sid('s1'), changes: [{ key: 'test/marks', val: { marks: ['later'] } }], seq: 9,
     })
     expect(session.projections.get('test/marks')).toEqual({ marks: ['later'] })
+  })
+
+  it('skips list publication for a stale frame but accepts a later projection at the same sequence', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    remote.session.list.mockResolvedValue(ok({
+      items: [{ agentAvailable: true, sessionId: SID, updatedAt: 1, running: false, blank: false }],
+    }))
+    await manager.refreshList()
+    const before = manager.getListSnapshot()
+    manager.handleControlFrame({ type: 'projection', sessionId: SID, changes: [{ key: 'title', val: 'Projected title' }], seq: 4 })
+    manager.getListSnapshot()
+    await Promise.resolve()
+    const projected = manager.getListSnapshot()
+    const listener = vi.fn()
+    const unsubscribe = manager.subscribe(listener)
+    try {
+      manager.handleControlFrame({ type: 'projection', sessionId: SID, changes: [{ key: 'title', val: 'Replay' }], seq: 3 })
+      await Promise.resolve()
+      expect(listener).not.toHaveBeenCalled()
+      manager.handleControlFrame({ type: 'projection', sessionId: SID, changes: [{ key: 'title', val: 'Projected title' }], seq: 3 })
+      await Promise.resolve()
+      expect(listener).not.toHaveBeenCalled()
+      manager.handleControlFrame({ type: 'projection', sessionId: SID, changes: [{ key: 'title', val: 'Advanced title' }], seq: 5 })
+      await Promise.resolve()
+      expect(listener).toHaveBeenCalledTimes(1)
+      expect(manager.getListSnapshot().items).not.toBe(projected.items)
+      expect(manager.getListSnapshot().items).not.toBe(before.items)
+      manager.handleControlFrame({ type: 'projection', sessionId: SID, changes: [{ key: 'subagentTiming', val: 5 }], seq: 5 })
+      await Promise.resolve()
+      expect(listener).toHaveBeenCalledTimes(2)
+      manager.handleControlFrame({ type: 'projection', sessionId: SID, changes: [{ key: 'subagentTiming', val: 4 }], seq: 4 })
+      await Promise.resolve()
+      expect(listener).toHaveBeenCalledTimes(2)
+    } finally {
+      unsubscribe()
+    }
   })
 
   it('preserves a newer title when the control baseline omits it', async ({ mock, remote }) => {

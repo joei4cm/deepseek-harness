@@ -630,8 +630,16 @@ export class SessionManager {
     }
     const store = this.projectionStore(frame.sessionId)
     const seq = SessionSeq(frame.seq)
-    for (const change of frame.changes) store.apply(change.key, change.val, seq)
-    this.notifier.markDirty()
+    // A frame whose keys already hold sequenced values at or beyond its own
+    // sequence changes nothing, so the list is not rebuilt for it.
+    const superseded = frame.changes.length > 0 && frame.changes.every((change) => {
+      const rowSeq = store.seqOf(change.key)
+      return rowSeq !== undefined && rowSeq >= seq
+    })
+    if (!superseded) {
+      for (const change of frame.changes) store.apply(change.key, change.val, seq)
+      this.notifier.markDirty()
+    }
   }
 
   private replaceControlBaseline(baseline: SessionControlBaseline): void {
