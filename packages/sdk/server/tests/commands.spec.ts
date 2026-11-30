@@ -220,8 +220,8 @@ describe('SDK command dispatch', () => {
     const serverWire = new JsonRpcLineTransport(input, output)
     const client = new JsonRpcLineTransport(output, input)
     onTestFinished(async () => {
-      serverWire.close()
-      client.close()
+      void serverWire.close()
+      void client.close()
       const closed = [once(input, 'close'), once(output, 'close')]
       input.destroy()
       output.destroy()

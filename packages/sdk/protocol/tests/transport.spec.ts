@@ -37,8 +37,8 @@ describe('JsonRpcLineTransport', () => {
       { method: 'heartbeat', params: {} },
     ])
 
-    a.close()
-    b.close()
+    void a.close()
+    void b.close()
   })
 
   it('reports JSON-RPC request errors from the remote peer with their wire code', async () => {
@@ -56,8 +56,8 @@ describe('JsonRpcLineTransport', () => {
     expect(failure).toBeInstanceOf(JsonRpcResponseError)
     expect(failure).toMatchObject({ message: 'handler boom', code: -32603, data: undefined })
 
-    a.close()
-    b.close()
+    void a.close()
+    void b.close()
   })
 
   it('rejects immediately on a pre-aborted signal without registering pending state', async () => {
@@ -67,7 +67,7 @@ describe('JsonRpcLineTransport', () => {
     controller.abort(new Error('already gone'))
     await expect(b.request('never-sent', {}, controller.signal)).rejects.toThrow('already gone')
     expect((b as unknown as { pending: Map<string, unknown> }).pending.size).toBe(0)
-    b.close()
+    void b.close()
   })
 
   it('abandons a pending request on abort, stringifying a non-Error reason', async () => {
@@ -80,7 +80,7 @@ describe('JsonRpcLineTransport', () => {
     // The abandonment removed the pending entry — nothing is retained for a
     // response that may never come.
     expect((b as unknown as { pending: Map<string, unknown> }).pending.size).toBe(0)
-    b.close()
+    void b.close()
   })
 
   it('preserves structured error data from an error response frame', async () => {
@@ -99,7 +99,7 @@ describe('JsonRpcLineTransport', () => {
     expect(failure).toBeInstanceOf(JsonRpcResponseError)
     expect(failure).toMatchObject({ code: 7, message: 'structured', data: { detail: 'x' } })
 
-    b.close()
+    void b.close()
   })
 
   it('stringifies non-Error request handler failures', async () => {
@@ -112,8 +112,8 @@ describe('JsonRpcLineTransport', () => {
 
     await expect(b.request('explode-string', {})).rejects.toThrow('string boom')
 
-    a.close()
-    b.close()
+    void a.close()
+    void b.close()
   })
 
   it('reports method-not-found when no request handler is installed', async () => {
@@ -123,8 +123,8 @@ describe('JsonRpcLineTransport', () => {
 
     await expect(b.request('missing', {})).rejects.toThrow('method not found: missing')
 
-    a.close()
-    b.close()
+    void a.close()
+    void b.close()
   })
 
   it('normalizes non-object request params and ignores notifications without a handler', async () => {
@@ -142,7 +142,7 @@ describe('JsonRpcLineTransport', () => {
 
     expect(seen).toEqual([{ method: 'array-params', params: {} }])
     expect(JSON.parse(String(chunk))).toEqual({ jsonrpc: '2.0', id: 7, result: { ok: true } })
-    b.close()
+    void b.close()
   })
 
   it('ignores malformed frames and accepts notifications without params', async () => {
@@ -166,7 +166,7 @@ describe('JsonRpcLineTransport', () => {
       { method: 'tick', params: {} },
       { method: 'string-chunk', params: {} },
     ])
-    b.close()
+    void b.close()
   })
 
   it('preserves multibyte UTF-8 characters split across Buffer chunks', async () => {
@@ -186,7 +186,7 @@ describe('JsonRpcLineTransport', () => {
     await new Promise(resolve => setTimeout(resolve, 10))
 
     expect(notifications).toEqual([{ method: 'message', params: { text: '你好' } }])
-    transport.close()
+    void transport.close()
   })
 
   it('flush waits for all earlier output writes', async () => {
@@ -212,7 +212,7 @@ describe('JsonRpcLineTransport', () => {
       'start:barrier',
       'finish:barrier',
     ])
-    transport.close()
+    void transport.close()
   })
 
   it('reports an output callback failure from flush', async () => {
@@ -236,7 +236,7 @@ describe('JsonRpcLineTransport', () => {
 
     await expect(pending).rejects.toThrow('JSON-RPC input closed')
     await expect(b.request('after-eof', {})).rejects.toThrow('JSON-RPC input closed')
-    b.close()
+    void b.close()
   })
 
   it('rejects pending requests when the input errors', async () => {
@@ -248,17 +248,89 @@ describe('JsonRpcLineTransport', () => {
 
     await expect(pending).rejects.toThrow('input broke')
     await expect(b.request('after-error', {})).rejects.toThrow('input broke')
-    b.close()
+    void b.close()
   })
 
   it('rejects pending requests when the transport closes', async () => {
     const { b } = transportPair()
 
     const pending = b.request('never-replies', {})
-    b.close()
+    void b.close()
 
     await expect(pending).rejects.toThrow('JSON-RPC transport closed')
     await expect(b.request('after-close', {})).rejects.toThrow('JSON-RPC transport closed')
+  })
+
+  it('delivers a reply owed to an in-flight request handler before close resolves', async () => {
+    const { aToB, bToA, b } = transportPair()
+    let resolveHandler: ((value: unknown) => void) | undefined
+    b.onRequest(() => new Promise<unknown>((resolve) => { resolveHandler = resolve }))
+    b.start()
+    const writeErrors: string[] = []
+    bToA.on('error', (error: Error) => { writeErrors.push(error.message) })
+
+    aToB.write('{"jsonrpc":"2.0","id":"inbound-1","method":"slow","params":{}}\n')
+    // Give the handler time to start awaiting.
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const reply = once(bToA, 'data')
+    const closing = b.close()
+    resolveHandler?.({ done: true })
+    await closing
+    // The owner may end the output only after close resolves; the reply must
+    // already be on the wire.
+    bToA.end()
+    const chunk = (await reply)[0] as Buffer | string
+    expect(JSON.parse(String(chunk))).toEqual({
+      jsonrpc: '2.0',
+      id: 'inbound-1',
+      result: { done: true },
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(writeErrors).toEqual([])
+  })
+
+  it('delivers an error reply owed to an in-flight request handler before close resolves', async () => {
+    const { aToB, bToA, b } = transportPair()
+    let rejectHandler: ((error: Error) => void) | undefined
+    b.onRequest(() => new Promise<unknown>((_resolve, reject) => { rejectHandler = reject }))
+    b.start()
+    const writeErrors: string[] = []
+    bToA.on('error', (error: Error) => { writeErrors.push(error.message) })
+
+    aToB.write('{"jsonrpc":"2.0","id":"inbound-2","method":"slow","params":{}}\n')
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const reply = once(bToA, 'data')
+    const closing = b.close()
+    rejectHandler?.(new Error('handler failed late'))
+    await closing
+    bToA.end()
+    const chunk = (await reply)[0] as Buffer | string
+    expect(JSON.parse(String(chunk))).toEqual({
+      jsonrpc: '2.0',
+      id: 'inbound-2',
+      error: { code: -32603, message: 'handler failed late' },
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(writeErrors).toEqual([])
+  })
+
+  it('writes nothing after close resolves and flush becomes a no-op', async () => {
+    const { bToA, b } = transportPair()
+    b.start()
+    const writeErrors: string[] = []
+    const written: Buffer[] = []
+    bToA.on('data', (chunk: Buffer) => { written.push(chunk) })
+    bToA.on('error', (error: Error) => { writeErrors.push(error.message) })
+
+    await b.close()
+    await b.close()
+    b.notify('after-close')
+    await expect(b.flush()).resolves.toBeUndefined()
+    bToA.end()
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    expect(written).toEqual([])
+    expect(writeErrors).toEqual([])
   })
 
   it('rejects a request when writing the frame throws', async () => {
@@ -295,7 +367,7 @@ describe('JsonRpcLineTransport', () => {
     aToB.write(`${JSON.stringify({ jsonrpc: '2.0', id: request.id, error: {} })}\n`)
 
     await expect(pending).rejects.toThrow('JSON-RPC error')
-    b.close()
+    void b.close()
   })
 
   it('ignores responses that do not match a pending request', async () => {
@@ -305,6 +377,6 @@ describe('JsonRpcLineTransport', () => {
     aToB.write('{"jsonrpc":"2.0","id":"unknown","result":{"ignored":true}}\n')
     await new Promise(resolve => setTimeout(resolve, 10))
 
-    b.close()
+    void b.close()
   })
 })

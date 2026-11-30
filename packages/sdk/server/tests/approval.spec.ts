@@ -32,8 +32,8 @@ async function setup(enabled?: boolean, subagents = false) {
   const server = new HarnessSdkJsonRpcServer(ctx, serverWire)
   onTestFinished(async () => {
     await server.shutdown()
-    serverWire.close()
-    client.close()
+    void serverWire.close()
+    void client.close()
     input.destroy()
     output.destroy()
   })
@@ -83,7 +83,7 @@ describe('SDK approval bridge', () => {
     const h = await setup(true)
     h.client.onRequest(() => Promise.reject(new Error('no decision')))
     await expect(h.ctx.approval.request({ agent: h.agent, toolName: 'bash' })).resolves.toBe('unavailable')
-    h.serverWire.close()
+    void h.serverWire.close()
     await expect(h.ctx.approval.request({ agent: h.agent, toolName: 'bash' })).resolves.toBe('unavailable')
   })
 
@@ -118,7 +118,7 @@ describe('SDK approval bridge', () => {
     await entered.promise
     if (action === 'cancel') cancellation.abort()
     else if (action === 'shutdown') await h.server.shutdown()
-    else h.serverWire.close()
+    else void h.serverWire.close()
     await expect(pending).resolves.toBe(action === 'cancel' ? 'cancelled' : 'unavailable')
     const delivered = Promise.withResolvers<Buffer>()
     h.input.once('data', delivered.resolve)

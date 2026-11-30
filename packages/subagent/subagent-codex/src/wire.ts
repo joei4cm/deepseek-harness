@@ -421,7 +421,7 @@ export class CodexAppServerWire {
     if (this.closed) return
     this.closed = true
     this.input.off('end', this.onInputEnd)
-    this.transport.close()
+    void this.transport.close()
   }
 
   private async guarded<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {

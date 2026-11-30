@@ -56,8 +56,11 @@ interface PendingRequest {
 
 /**
  * Line-delimited endpoint over caller-owned streams. {@link start} attaches
- * listeners; {@link close} detaches them and rejects pending requests without
- * destroying the streams. Closure, input end, and input errors permanently reject
+ * listeners; {@link close} detaches them, rejects pending requests, and
+ * resolves once every reply still owed to an in-flight inbound request handler
+ * has been written — after that point the transport writes nothing more.
+ * Owners that end the output stream themselves must await {@link close}
+ * first. Closure, input end, and input errors permanently reject
  * later outbound requests with the first failure; start does not reset that failure.
  * Missing request handlers return `-32601`; handler
  * failures return `-32603`. Notifications without a handler are dropped.
@@ -67,6 +70,9 @@ export class JsonRpcLineTransport implements JsonRpcTransportPeer {
   private failure: Error | undefined
   private readonly decoder = new StringDecoder('utf8')
   private started = false
+  private closed = false
+  private closeTask: Promise<void> | undefined
+  private readonly inFlight = new Set<Promise<void>>()
   private requestHandler: RequestHandler | undefined
   private notificationHandler: NotificationHandler | undefined
   private readonly pending = new Map<JsonRpcId, PendingRequest>()
@@ -86,14 +92,32 @@ export class JsonRpcLineTransport implements JsonRpcTransportPeer {
   }
 
   /**
-   * Detach listeners and reject pending and future outbound requests. Safe before
-   * {@link start}; starting again does not reset the request failure.
+   * Detach listeners, reject pending and future outbound requests, and resolve
+   * once every reply still owed to an in-flight inbound request handler has
+   * been written; after that the transport writes nothing more. Safe before
+   * {@link start}; starting again does not reset the request failure. The
+   * returned promise never rejects.
+   * @returns settles when the transport is sealed; await it before ending the
+   * output stream yourself.
    */
-  close(): void {
+  close(): Promise<void> {
+    this.closeTask ??= this.performClose()
+    return this.closeTask
+  }
+
+  private async performClose(): Promise<void> {
     this.input.off('data', this.onData)
     this.input.off('error', this.onInputError)
     this.input.off('end', this.onInputEnd)
     this.failPending(new Error('JSON-RPC transport closed'))
+    // In-flight handlers keep their replies writable until they settle; only
+    // then does the output seal, so an owner may end the stream afterwards.
+    if (this.inFlight.size === 0) {
+      this.closed = true
+      return
+    }
+    await Promise.allSettled([...this.inFlight])
+    this.closed = true
   }
 
   /**
@@ -167,9 +191,11 @@ export class JsonRpcLineTransport implements JsonRpcTransportPeer {
 
   /**
    * Wait for prior frame write callbacks. The empty barrier emits no bytes.
+   * After {@link close} has resolved there is nothing left to wait for.
    * @returns a promise that settles with the output write callback.
    */
   flush(): Promise<void> {
+    if (this.closed) return Promise.resolve()
     return new Promise<void>((resolve, reject) => {
       this.output.write('', (error) => {
         if (error) reject(error)
@@ -217,7 +243,12 @@ export class JsonRpcLineTransport implements JsonRpcTransportPeer {
     const id = frame.id
     const method = frame.method
     if ((typeof id === 'string' || typeof id === 'number') && typeof method === 'string') {
-      await this.handleIncomingRequest(id, method, objectParams(frame.params))
+      // Track the whole reply path so close() can let it land before sealing.
+      const work = this.handleIncomingRequest(id, method, objectParams(frame.params))
+      this.inFlight.add(work)
+      const release = (): void => { this.inFlight.delete(work) }
+      void work.then(release, release)
+      await work
       return
     }
     if (typeof id === 'string' || typeof id === 'number') {
@@ -264,6 +295,9 @@ export class JsonRpcLineTransport implements JsonRpcTransportPeer {
   }
 
   private write(message: Record<string, unknown>): void {
+    // The transport does not own the streams: the owner may end the output
+    // once close() returns, so a write after that point must not happen.
+    if (this.closed) return
     this.output.write(`${JSON.stringify(message)}\n`)
   }
 

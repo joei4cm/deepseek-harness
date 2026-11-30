@@ -109,7 +109,9 @@ export function apply(ctx: Context, config: JsonRpcConfig): void {
     transport.start()
     return async () => {
       await server.shutdown()
-      transport.close()
+      // Await the seal: in-flight request replies must land before the owner
+      // may end the output stream.
+      await transport.close()
     }
   }, 'jsonrpc.serve')
 }

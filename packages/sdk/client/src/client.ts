@@ -232,7 +232,7 @@ export class HarnessClient {
       this.spawnError = error
       // A spawn failure destroys the pipes without an input 'end' edge, so the
       // transport's pending requests must be failed here.
-      this.transport?.close()
+      void this.transport?.close()
       this.failSubscriptions(this.closedError('DeepSeek Harness runtime failed to start'))
     })
     // Writes racing the runtime's death EPIPE on stdin; the exit edge below is
@@ -271,7 +271,7 @@ export class HarnessClient {
       // All stdio has settled: stdout 'end' already drained every tail frame,
       // so closing now cannot drop responses — it only fails requests that
       // will never be answered.
-      this.transport?.close()
+      void this.transport?.close()
     })
     const transport = new JsonRpcLineTransport(child.stdout, child.stdin)
     transport.onRequest(async (method, params) => {
@@ -511,7 +511,7 @@ export class HarnessClient {
       disposeEofGraceMs: this.runtime.disposeEofGraceMs ?? 6_000,
       disposeGraceMs: this.runtime.disposeGraceMs ?? 3_000,
     })
-    this.transport?.close()
+    void this.transport?.close()
     this.failSubscriptions(this.closedError('DeepSeek Harness runtime closed'))
   }
 
