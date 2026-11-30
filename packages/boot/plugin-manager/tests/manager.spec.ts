@@ -11,7 +11,7 @@ import { execa } from 'execa'
 import type { Context } from '@deepseek-ai/cordis'
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from 'vitest'
 import {
-  boot, composeEntries, initProfile, loadProfileDirectory, readProfilePatches, readProfileManifest,
+  boot, composeEntries, initProfile, loadOptionalPatches, loadProfileDirectory, readProfilePatches, readProfileManifest,
   reconcileProfilePatches, PluginPackages, readPluginMeta, getDshRuntimeVersion,
   type ProfileContext, type RuntimeResolution,
 } from '@deepseek-ai/dsh-app-boot'
@@ -744,6 +744,107 @@ it('reports an overlay overriding a saved plugin toggle', async () => {
   expect(await manager.setPluginEnabled(id, true)).toMatchObject({ changed: false, application: 'overridden' })
 })
 
+it.each(['live', 'startup'] as const)('clears the profile override that keeps an enabled bundle row off with %s reload', async (reload) => {
+  const { manager, dir, ctx } = await fixture(reload, false, undefined, {}, undefined, (dir) => {
+    const manifest = readProfileManifest('test', dir)
+    manifest.dsh = { profile: { bundles: ['core'] } }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    writeFileSync(join(dir, 'cordis.patch.yml'), '# personal configuration\n- id: managed\n  disabled: true\n')
+  })
+  expect(ctx.get('managedProbe')).toBeUndefined()
+  expect(await manager.setBundleEnabled('extra', true)).toMatchObject({
+    changed: true,
+    application: reload === 'live' ? 'applied' : 'restart-required',
+  })
+  expect(readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')).toBe('# personal configuration\n[]\n')
+  if (reload === 'live') expect(ctx.get('managedProbe')).toBe(true)
+})
+
+it('clears a name-qualified profile override of an enabled bundle row', async () => {
+  const { manager, dir, ctx } = await fixture('live', false, undefined, {}, undefined, (dir) => {
+    const manifest = readProfileManifest('test', dir)
+    manifest.dsh = { profile: { bundles: ['core'] } }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    // The override only applies while it names the entry exactly as the composition does.
+    const name = pathToFileURL(join(dir, 'node_modules', 'extra', 'plugin.mjs')).href
+    writeFileSync(join(dir, 'cordis.patch.yml'), `- id: managed\n  name: "${name}"\n  disabled: true\n`)
+  })
+  const name = pathToFileURL(join(dir, 'node_modules', 'extra', 'plugin.mjs')).href
+  expect(ctx.get('managedProbe')).toBeUndefined()
+  expect(await manager.setBundleEnabled('extra', true)).toMatchObject({ changed: true, application: 'applied' })
+  expect(ctx.get('managedProbe')).toBe(true)
+  expect(loadOptionalPatches('test', join(dir, 'cordis.patch.yml'))).toEqual([{ id: 'managed', name, disabled: false }])
+})
+
+it('reports a launch overlay that still keeps an enabled bundle row off', async () => {
+  const { manager, dir, ctx } = await fixture('live', true, undefined, {}, undefined, (dir) => {
+    const manifest = readProfileManifest('test', dir)
+    manifest.dsh = { profile: { bundles: ['core'] } }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    writeFileSync(join(dir, 'cordis.patch.yml'), '- id: managed\n  disabled: true\n')
+  })
+  expect(await manager.setBundleEnabled('extra', true)).toMatchObject({ changed: true, application: 'overridden' })
+  expect(ctx.get('managedProbe')).toBeUndefined()
+  expect(readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')).not.toContain('disabled: true')
+})
+
+it('leaves a conditional profile override alone and reports the row still off', async () => {
+  const { manager, dir, ctx } = await fixture('live', false, undefined, {}, undefined, (dir) => {
+    const manifest = readProfileManifest('test', dir)
+    manifest.dsh = { profile: { bundles: ['core'] } }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    writeFileSync(join(dir, 'cordis.patch.yml'), '- id: managed\n  disabled: !!js "true"\n')
+  })
+  expect(await manager.setBundleEnabled('extra', true)).toMatchObject({ changed: true, application: 'overridden' })
+  expect(ctx.get('managedProbe')).toBeUndefined()
+  expect(readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')).toContain('!!js "true"')
+})
+
+it('leaves a row the enabled bundle disables itself alone', async () => {
+  const { manager, ctx, bundle } = await fixture('live', false, undefined, {}, undefined, (dir) => {
+    const manifest = readProfileManifest('test', dir)
+    manifest.dsh = { profile: { bundles: ['core'] } }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    writeFileSync(join(dir, 'cordis.patch.yml'), '- id: managed\n  disabled: true\n')
+  })
+  bundle('extra', [{ id: 'managed', name: './plugin.mjs' }, { id: 'off', name: './plugin.mjs', disabled: true }])
+  expect(await manager.setBundleEnabled('extra', true)).toMatchObject({ changed: true, application: 'applied' })
+  expect(ctx.get('managedProbe')).toBe(true)
+  expect([...ctx.loader.entries()].find(entry => entry.options.id === 'off')?.disabled).toBe(true)
+})
+
+it('leaves a row the enabled bundle disables conditionally alone', async () => {
+  const { manager, dir, ctx, bundle } = await fixture('live', false, undefined, {}, undefined, (dir) => {
+    const manifest = readProfileManifest('test', dir)
+    manifest.dsh = { profile: { bundles: ['core'] } }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+  })
+  bundle('extra', [{ id: 'managed', name: './plugin.mjs' }])
+  writeFileSync(join(dir, 'node_modules', 'extra', 'cordis.patch.yml'), [
+    '- insert:',
+    '    - id: managed',
+    '      name: ./plugin.mjs',
+    '    - id: conditional',
+    '      name: ./plugin.mjs',
+    '      disabled: !!js "true"',
+    '',
+  ].join('\n'))
+  expect(await manager.setBundleEnabled('extra', true)).toMatchObject({ changed: true, application: 'applied' })
+  expect(ctx.get('managedProbe')).toBe(true)
+  expect([...ctx.loader.entries()].find(entry => entry.options.id === 'conditional')?.disabled).toBe(true)
+})
+
+it('enables a bundle in a profile without a patch file', async () => {
+  const { manager, ctx } = await fixture('live', false, undefined, {}, undefined, (dir) => {
+    const manifest = readProfileManifest('test', dir)
+    manifest.dsh = { profile: { bundles: ['core'] } }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    rmSync(join(dir, 'cordis.patch.yml'))
+  })
+  expect(await manager.setBundleEnabled('extra', true)).toMatchObject({ changed: true, application: 'applied' })
+  expect(ctx.get('managedProbe')).toBe(true)
+})
+
 it('lists plugins from current overlay files in a startup-only profile', async () => {
   const { manager, overlayPath } = await fixture('startup')
   const id = (await manager.listPlugins()).find(row => row.patchId === 'managed')!.entryId
@@ -799,6 +900,39 @@ it('installs only valid bundle declarations and honors installation without acti
   expect(another).toMatchObject({ application: 'applied', bundle: 'another-bundle' })
   expect(another).not.toHaveProperty('version')
   expect((await manager.listBundles()).find(row => row.name === 'another-bundle')?.enabled).toBe(true)
+})
+
+it('clears a profile override of an installed bundle row when the installation activates the bundle', async () => {
+  const { manager, dir, bundle, ctx } = await fixture()
+  writeFileSync(join(dir, 'cordis.patch.yml'), '- id: installed-row\n  disabled: true\n')
+  const install = vi.spyOn(operations, 'runProfilePnpm').mockImplementation(async (_context, args) => {
+    const name = String(args[1])
+    bundle(name, [{ id: 'installed-row', name: './plugin.mjs', config: { service: 'installedProbe' } }])
+    const manifest = readProfileManifest('test', dir)
+    manifest.dependencies = { ...manifest.dependencies, [name]: '1.0.0' }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    return { exitCode: 0, output: 'installed', truncated: false, logPath: join(dir, 'pnpm.log') }
+  })
+  onTestFinished(() => { install.mockRestore() })
+  expect(await manager.installBundle('new-bundle')).toMatchObject({ changed: true, application: 'applied' })
+  expect(ctx.get('installedProbe')).toBe(true)
+  expect(readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')).not.toContain('disabled: true')
+})
+
+it('reports an installed bundle row a launch overlay keeps off', async () => {
+  const { manager, dir, bundle, ctx, overlayPath } = await fixture()
+  writeFileSync(overlayPath, JSON.stringify([{ id: 'installed-row', disabled: true }]))
+  const install = vi.spyOn(operations, 'runProfilePnpm').mockImplementation(async (_context, args) => {
+    const name = String(args[1])
+    bundle(name, [{ id: 'installed-row', name: './plugin.mjs', config: { service: 'installedProbe' } }])
+    const manifest = readProfileManifest('test', dir)
+    manifest.dependencies = { ...manifest.dependencies, [name]: '1.0.0' }
+    writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    return { exitCode: 0, output: 'installed', truncated: false, logPath: join(dir, 'pnpm.log') }
+  })
+  onTestFinished(() => { install.mockRestore() })
+  expect(await manager.installBundle('new-bundle')).toMatchObject({ changed: true, application: 'overridden' })
+  expect(ctx.get('installedProbe')).toBeUndefined()
 })
 
 it('reports blocked scripts after a failed installation and retries only after explicit profile build approval', async () => {

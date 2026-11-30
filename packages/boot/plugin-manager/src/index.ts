@@ -19,7 +19,7 @@ import { readBundleDocument, readBundleImage, type BundleDetailOptions } from '.
 import { pluginEntryId, readPluginInventory } from '@deepseek-ai/dsh-host-plugin-inventory'
 import {
   readPluginMeta, readProfileManifest, resolveBundleDir, loadOverlayPatches, composeEntries,
-  readProfilePatches, bundlePatchPaths,
+  readProfilePatches, bundlePatchPaths, readBundlePatches, loadOptionalPatches,
   evaluatePluginCompatibility, readProfileCompatibility, readProfileVersionExemptions,
   setProfileVersionExemption, validatePluginVersionExemption, PROFILE_COMPATIBILITY_FILENAME,
   getDshRuntimeVersion, ResolutionRestartRequired,
@@ -985,15 +985,24 @@ export class PluginManager extends TypertRemoteService {
   }
 
   /** Select or remove a bundle layer while retaining installed dependencies.
+   * Enabling also clears the profile patch's decisive `disabled` overrides of the bundle's enabled rows, so the
+   * bundle's own plugins start; a row a higher-priority layer still disables reports `overridden`.
    * @param name Bundle package name.
    * @param enabled Whether the bundle contributes its patch layer.
-   * @returns Persisted and runtime outcomes.
+   * @returns Persisted and runtime outcomes, including higher-priority overrides.
    */
   @Remote
   setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResult> {
     return this.change(result => this.configure(async () => {
       await this.selectBundle(name, enabled)
-      Object.assign(result, enabled ? await this.publishAndReload(this.bundleRows(name).map(row => row.id)) : await this.reload())
+      if (!enabled) {
+        Object.assign(result, await this.reload())
+        return
+      }
+      const rows = this.bundleRows(name)
+      await this.clearBundleOverrides(rows)
+      Object.assign(result, await this.publishAndReload(rows.map(row => row.id)))
+      if (this.ownerContext.get('hmr') !== undefined && this.bundleRowsBlocked(rows)) return 'overridden'
     }), { stage: 'enable', target: name, enabled }, 'bundle')
   }
 
@@ -1146,12 +1155,19 @@ export class PluginManager extends TypertRemoteService {
       result.target = name
       result.stage = 'enable'
       return this.configure(async () => {
-        if (options?.enabled !== false) await this.selectBundle(name, true)
+        let rows: EntryOptions[] = []
+        if (options?.enabled !== false) {
+          await this.selectBundle(name, true)
+          rows = this.bundleRows(name)
+          await this.clearBundleOverrides(rows)
+        }
         // Without HMR the replaced package's plugins keep running until the restart the result already reports.
         if (Object.hasOwn(before, name) && this.ownerContext.get('hmr') === undefined) return
         // A selected bundle's own rows must start.
         const selected = bundleSelection(readProfileManifest('dsh', this.profile.dir)).includes(name)
-        Object.assign(result, await this.publishAndReload(selected ? this.bundleRows(name).map(row => row.id) : []))
+        if (!selected) rows = []
+        Object.assign(result, await this.publishAndReload(rows.map(row => row.id)))
+        if (selected && this.ownerContext.get('hmr') !== undefined && this.bundleRowsBlocked(rows)) return 'overridden'
       })
     }, { stage: 'install', target: spec, enabled: options?.enabled !== false }, 'install')
     control.result = result
@@ -1341,6 +1357,66 @@ export class PluginManager extends TypertRemoteService {
     if (info?.dsh?.bundle === undefined) return []
     const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
     return flatten(composeEntries([bundlePatchPaths(dir, info.dsh.bundle).flatMap(file => loadOverlayPatches('dsh', file))]))
+  }
+
+  /**
+   * Clear the profile patch's decisive `disabled` overrides for an enabled bundle's rows, so the rows the bundle
+   * layers leave enabled can start. Only a literal `disabled: true` the profile patch itself writes is rewritten,
+   * and only for rows the bundle's own layers leave enabled; a `!!js` expression and a row the bundle disables
+   * itself are left alone. The home patch and launch overlays are not rewritten either — when one of them still
+   * disables the row, the change reports `overridden`.
+   * @param rows The enabled bundle's composed rows.
+   */
+  private async clearBundleOverrides(rows: readonly EntryOptions[]): Promise<void> {
+    const targets = rows.filter(row => row.group !== true && typeof row.id === 'string' && typeof row.name === 'string')
+    if (targets.length === 0) return
+    const bundlePatches = readBundlePatches('dsh', this.profile)
+    const bundleStates = this.disabledStates(bundlePatches)
+    const profilePatches = loadOptionalPatches('dsh', this.profile.patchPath) ?? []
+    // The bundle rows and the profile overrides compose together, so an override that decides a row shows up here.
+    const composedStates = this.disabledStates([...bundlePatches, ...profilePatches])
+    for (const row of targets) {
+      if (this.keepsDisabled(bundleStates.get(row.id))) continue
+      if (composedStates.get(row.id) !== true) continue
+      await writePluginEnabled(this.profile, row.id, row.name, true)
+    }
+  }
+
+  /** The `disabled` value each entry id ends with in one patch list, last write winning; `!!js` expressions stay unevaluated. */
+  private disabledStates(patches: readonly PatchOptions[]): Map<string, unknown> {
+    const states = new Map<string, unknown>()
+    for (const entry of flatten(composeEntries([[...patches]]))) {
+      if (typeof entry.id === 'string') states.set(entry.id, entry.disabled)
+    }
+    return states
+  }
+
+  /**
+   * Whether a layer's own `disabled` value keeps an entry off: a literal `true`, or an unevaluated `!!js`
+   * expression whose result is unknown without running it.
+   */
+  private keepsDisabled(value: unknown): boolean {
+    return value === true || (typeof value === 'object' && value !== null)
+  }
+
+  /**
+   * Whether a row the enabled bundle's layers leave enabled is disabled in the live composition. Only meaningful
+   * with HMR after the reload applied the saved profile; callers gate on it.
+   * @param rows The enabled bundle's composed rows.
+   * @returns Whether any such row stays disabled.
+   */
+  private bundleRowsBlocked(rows: readonly EntryOptions[]): boolean {
+    const bundleStates = this.disabledStates(readBundlePatches('dsh', this.profile))
+    const live = new Map<string, boolean>()
+    for (const entry of this.ctx.loader.entries()) {
+      live.set(entry.options.id, !entry.disabled)
+    }
+    return rows.some((row) => {
+      if (row.group === true || typeof row.id !== 'string') return false
+      const wanted = bundleStates.get(row.id)
+      if (this.keepsDisabled(wanted)) return false
+      return live.get(row.id) === false
+    })
   }
 
   private protectsManager(name: string): boolean {
