@@ -59,6 +59,8 @@ Character counts are Unicode code points, so slicing never splits an emoji pair,
 
 Trimming only runs when a compaction trigger qualifies: `dsh-compaction-basic` invokes it after pressure or overflow is confirmed, before it selects what to condense. Below pressure nothing is trimmed, and trimming itself makes no model call.
 
+A pass also requires an open turn: the Session format accepts a `tool/result` surface replacement only inside one, so `pruneSession` called between turns skips the pass, logs a warning, and reports an empty result instead of writing a log the reader would reject. Callers that can fire outside a turn, such as an idle-time pressure sweep, should wait for the next turn rather than drive `pruneSession` directly.
+
 -----
 
 <a id="understand-the-implementation"></a>

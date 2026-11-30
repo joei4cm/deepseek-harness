@@ -6,6 +6,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { z as zod } from 'zod'
 import { freezeMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent, SessionSeq, ToolResultMessage } from '@deepseek-ai/dsh-session'
@@ -13,6 +14,7 @@ import type { Session, SessionEvent, SessionSeq, ToolResultMessage } from '@deep
 import type {} from '@deepseek-ai/dsh-compaction'
 // Type-only: the `ctx.tokenMeter` Context merge for the declared injection.
 import type {} from '@deepseek-ai/dsh-token-meter'
+import type { ProjectionDefinition, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { codePointLength, DEFAULTS, PRUNE_MARKER, resolveConfig } from './config.ts'
 import type {
   PrunedEntry,
@@ -35,6 +37,23 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** Fold of committed turn boundaries: true while a `turn/start` stays unclosed. */
+interface TurnOpenState {
+  readonly open: boolean
+}
+
+/** Host-only unit feeding {@link ToolResultPruner.pruneSession} admission. */
+const turnOpenProjectionDefinition = {
+  key: 'pruneTurnOpen',
+  stateVersion: 1,
+  stateSchema: zod.object({ open: zod.boolean() }),
+  init: () => ({ open: false }),
+  apply: (state, event) =>
+    event.type === 'turn/start' ? { open: true }
+      : event.type === 'turn/end' ? { open: false }
+        : state,
+} satisfies ProjectionDefinition<'pruneTurnOpen', TurnOpenState>
+
 interface SnapshotCandidate {
   readonly seq: SessionSeq
   readonly event: SessionEvent<'tool/result'>
@@ -43,8 +62,9 @@ interface SnapshotCandidate {
 /** Deterministic head/middle/tail pruning for current tool-result surface nodes. */
 export class ToolResultPruner extends Service {
   // The token meter prices each shadowed node for its logged shadow-price
-  // event, so pruning genuinely requires the pricing capability.
-  static inject = ['tokenMeter']
+  // event, and the projection registry replays the turn cursor, so pruning
+  // genuinely requires both capabilities.
+  static inject = ['tokenMeter', 'sessionProjections']
 
   static Config: z<ToolResultPruneConfig> = z.object({
     thresholdChars: z.number().step(1).min(1).default(DEFAULTS.thresholdChars),
@@ -55,9 +75,16 @@ export class ToolResultPruner extends Service {
   /** Resolved and immutable character budgets. */
   readonly config: ResolvedConfig
 
+  /** Registered fold of committed turn boundaries; set during activation. */
+  private turnOpen: ProjectionHandle<TurnOpenState> | undefined
+
   constructor(ctx: Context, config: ToolResultPruneConfig = {}) {
     super(ctx, 'toolResultPruner')
     this.config = resolveConfig(config)
+  }
+
+  protected async [Service.init](): Promise<void> {
+    this.turnOpen = await this.ctx.sessionProjections.register(turnOpenProjectionDefinition)
   }
 
   /**
@@ -128,12 +155,25 @@ export class ToolResultPruner extends Service {
    * immediately preceded by a `compaction/prune` shadow-price event pricing the
    * shadowed node through the injected token meter, so pure consumers can
    * subtract it without per-node state.
+   * The pass requires an open turn: the Session format accepts a `tool/result`
+   * surface replacement only inside one, so a pass recorded between turns
+   * writes a log that this build then refuses to load. Callers whose trigger
+   * can fire between turns must wait for the next turn instead; the pruner
+   * skips such a pass and reports an empty result rather than corrupting the
+   * durable log.
    * @param session - session whose current surface is rewritten.
-   * @returns landed replacements and aggregate Unicode-code-point savings.
+   * @returns landed replacements and aggregate Unicode-code-point savings, or
+   * an empty result when the session has no open turn.
    * @throws when the session rejects a replacement; replacements committed
    * earlier in the pass remain durable.
    */
   pruneSession(session: Session): PruneResult {
+    // The projection exists only after activation registered it; a service
+    // called before that point keeps the historical unguarded behavior.
+    if (this.turnOpen !== undefined && !this.turnOpen.stateOf(session).open) {
+      this.ctx.logger.warn(`tool-result prune skipped: session ${session.id} has no open turn`)
+      return { pruned: [], charsRemoved: 0 }
+    }
     const candidates: SnapshotCandidate[] = []
     for (const seq of [...session.surface.nodes]) {
       // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.

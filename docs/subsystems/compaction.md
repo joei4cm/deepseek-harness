@@ -240,8 +240,15 @@ pruneContent(blocks: readonly ContentBlock[]): ContentBlock[] | null
  * immediately preceded by a `compaction/prune` shadow-price event pricing the
  * shadowed node through the injected token meter, so pure consumers can
  * subtract it without per-node state.
+ * The pass requires an open turn: the Session format accepts a `tool/result`
+ * surface replacement only inside one, so a pass recorded between turns
+ * writes a log that this build then refuses to load. Callers whose trigger
+ * can fire between turns must wait for the next turn instead; the pruner
+ * skips such a pass and reports an empty result rather than corrupting the
+ * durable log.
  * @param session - session whose current surface is rewritten.
- * @returns landed replacements and aggregate Unicode-code-point savings.
+ * @returns landed replacements and aggregate Unicode-code-point savings, or
+ * an empty result when the session has no open turn.
  * @throws when the session rejects a replacement; replacements committed
  * earlier in the pass remain durable.
  */

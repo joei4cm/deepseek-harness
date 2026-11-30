@@ -59,6 +59,8 @@ kind: "package-reference"
 
 修剪只在压缩触发条件满足后运行：`dsh-compaction-basic` 在压力或溢出确认后、选择要压缩的内容之前调用它。低于压力时不会修剪任何内容，修剪本身也不发起模型调用。
 
+每次修剪还要求处于打开的 turn 内：Session 格式只在打开的 turn 中接受 `tool/result` 表面替换，因此在 turn 之间调用 `pruneSession` 会跳过该次修剪、记录一条警告并返回空结果，而不是写入读取器会拒绝的日志。可能在 turn 外触发的调用方（例如空闲时的压力清扫）应等待下一个 turn，而不是直接驱动 `pruneSession`。
+
 -----
 
 <a id="understand-the-implementation"></a>

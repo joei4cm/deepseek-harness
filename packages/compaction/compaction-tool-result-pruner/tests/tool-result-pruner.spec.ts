@@ -1,5 +1,5 @@
 import { imageOffloadProjection } from '@deepseek-ai/dsh-compaction-image-offload/projection'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId , createMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
@@ -88,6 +88,7 @@ describe('tool-result pruning configuration', () => {
       } },
     ])
     session.append('image/offload', { targets: [{ seq: SessionSeq(seq), imageIndexes: [0] }] })
+    session.append('turn/start', { turn: 2 })
     const pruned = service().pruneSession(session)
     expect(pruned.pruned).toHaveLength(1)
     const replacement = session.snapshotEvents().at(-1)!
@@ -179,6 +180,45 @@ describe('ToolResultPruner content transform', () => {
     const result = prune.pruneContent([{ type: 'text', text: 'x'.repeat(100) }])
     expect(result).toEqual([{ type: 'text', text: PRUNE_MARKER }])
     expect(prune.measureContent(result!)).toBe(prune.config.thresholdChars)
+  })
+})
+
+describe('ToolResultPruner turn admission', () => {
+  it('skips a pass started outside an open turn so the log stays loadable', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(TokenMeter)
+    await ctx.plugin(ToolResultPruner, SMALL)
+    const pruner = ctx.toolResultPruner
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const session = Session.create(brandString<SessionId>('between-turns'))
+    const resultSeq = appendToolStep(session, 1, 'closed', [{ type: 'text', text: 'x'.repeat(100) }])
+    const seqBefore = session.seq
+    // A legal between-turns event leaves the boundary cursor closed.
+    session.append('compaction/prune', {
+      shadowedRange: { start: SessionSeq(resultSeq), end: SessionSeq(resultSeq) },
+      shadowedSeqs: [SessionSeq(resultSeq)],
+      shadowedTokenCount: 1,
+    })
+
+    const result = pruner.pruneSession(session)
+    expect(result).toEqual({ pruned: [], charsRemoved: 0 })
+    expect(session.seq).toBe(seqBefore + 1)
+    expect(session.surface.nodes).toContain(resultSeq)
+    expect(warn).toHaveBeenCalledOnce()
+    // The following turn still admits an ordinary pass over the same surface.
+    session.append('turn/start', { turn: 2 })
+    expect(pruner.pruneSession(session).pruned).toHaveLength(1)
+  })
+
+  it('skips a session whose log never opened a turn', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(TokenMeter)
+    await ctx.plugin(ToolResultPruner, SMALL)
+    const pruner = ctx.toolResultPruner
+    const session = Session.create(brandString<SessionId>('no-turns'))
+    expect(pruner.pruneSession(session)).toEqual({ pruned: [], charsRemoved: 0 })
   })
 })
 
