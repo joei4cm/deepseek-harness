@@ -105,3 +105,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `95-excel-xlsx-iso-date-cells.md` | `fix/excel-xlsx-iso-date-cells` | upstream `master` `841f76d3c5` | `#14520` |
 | `96-tool-result-pruner-open-turn-guard.md` | `fix/tool-result-pruner-open-turn-guard` | upstream `master` `841f76d3c5` | `#14571` |
 | `97-sdk-transport-close-write-guard.md` | `fix/sdk-transport-close-write-guard` | upstream `master` `841f76d3c5` | `#14565` |
+| `98-bundle-enable-clears-profile-disabled.md` | `fix/bundle-enable-clears-profile-disabled` | upstream `master` `841f76d3c5` | `#14574` |
