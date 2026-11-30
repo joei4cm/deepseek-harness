@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AttachmentError } from '@deepseek-ai/dsh-attachment'
+import type { CredentialRef } from '@deepseek-ai/dsh-credentials/types'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import type { ToolCallId, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
@@ -604,7 +605,7 @@ describe('automation-only ACP bridge', () => {
 
   it.each([
     ['credentials service readiness', (h: BridgeHarness) => { h.ctx.emit('internal/service', 'credentials', undefined) }],
-    ['credential reference changes', (h: BridgeHarness) => { h.ctx.emit('credentials/reference-updated', brandString('ACP_TEST_KEY')) }],
+    ['credential reference changes', (h: BridgeHarness) => { h.ctx.emit('credentials/reference-updated', brandString<CredentialRef>('ACP_TEST_KEY')) }],
     ['provider model catalog updates', (h: BridgeHarness) => { h.ctx.emit('llm/models-updated', 'mock') }],
   ])('republishes complete config options after %s', async (_label, emit) => {
     harness = await makeBridgeHarness()
