@@ -1,6 +1,6 @@
-# #14574 — bundle 级开关不清理 profile 补丁层的 disabled 覆盖行（草稿，未发布）
+# #14574 — bundle 级开关不清理 profile 补丁层的 disabled 覆盖行（已发布）
 
-Status: takeover claim 已发布；本回复草稿未发布，等待针对 #14574 的明确授权。
+Status: takeover claim 已发布；中英文回复已于 2026-11-30 发布：https://github.com/deepseek-ai/deepseek-harness/discussions/14574#discussioncomment-20029188。
 
 Scope: 本回复只覆盖 plugin-manager 的 bundle 级启用路径：清理 profile patch 中决定性的 `disabled` 覆盖，并在覆盖仍然生效时把冲突报告出来。它不涉及 dshmarket 自己的禁用名单，也不改变组合层（bundle patch → profile patch → home patch → 单次启动 overlay → telemetry）的优先级顺序。
 
