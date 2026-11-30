@@ -110,3 +110,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `100-menu-anchor-publish-guard.md` | `fix/menu-anchor-publish-guard` | upstream `master` `841f76d3c5` | `#14605` |
 | `101-windows-drive-path-fold.md` | `fix/windows-drive-path-fold` | upstream `master` `841f76d3c5` | `#14619` |
 | `102-session-projection-frame-skip.md` | `fix/session-projection-frame-skip` | upstream `master` `841f76d3c5` | `#14528`, `#14344` |
+| `103-acp-model-catalog-refresh.md` | `fix/acp-model-catalog-refresh` | upstream `master` `841f76d3c5` | `#14600` |
