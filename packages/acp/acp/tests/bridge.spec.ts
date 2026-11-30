@@ -602,6 +602,27 @@ describe('automation-only ACP bridge', () => {
     expect(harness.sessionUpdates.at(-1)?.sessionId).toBe(created.sessionId)
   })
 
+  it.each([
+    ['credentials service readiness', (h: BridgeHarness) => { h.ctx.emit('internal/service', 'credentials', undefined) }],
+    ['credential reference changes', (h: BridgeHarness) => { h.ctx.emit('credentials/reference-updated', brandString('ACP_TEST_KEY')) }],
+    ['provider model catalog updates', (h: BridgeHarness) => { h.ctx.emit('llm/models-updated', 'mock') }],
+  ])('republishes complete config options after %s', async (_label, emit) => {
+    harness = await makeBridgeHarness()
+    await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const created = await harness.client.newSession({ cwd: process.cwd(), mcpServers: [] })
+
+    emit(harness)
+
+    await vi.waitFor(() => {
+      const updates = harness!.updates.filter(item => item.sessionUpdate === 'config_option_update')
+      expect(updates).toHaveLength(1)
+      const update = updates[0]
+      if (update?.sessionUpdate !== 'config_option_update') throw new Error('expected config update')
+      expect(update.configOptions.find(option => option.id === 'model')).toBeDefined()
+    })
+    expect(harness.sessionUpdates.at(-1)?.sessionId).toBe(created.sessionId)
+  })
+
   it('does not let hung topology discovery block prompt completion or close', async () => {
     harness = await makeBridgeHarness({ script: [textResponse('still responsive')] })
     await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })

@@ -47,6 +47,8 @@ import {
 } from '@agentclientprotocol/sdk'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
+// Side-effect type import: declaration-merges the credential events refreshed below.
+import type {} from '@deepseek-ai/dsh-credentials/types'
 // Side-effect type import: declaration-merges the approval waterfall answered below.
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { supportsAcpImagePrompts } from './content.ts'
@@ -148,8 +150,14 @@ export function apply(ctx: Context, config: AcpConfig): void {
     ownedRecord(agent)?.onAgentStatus(status)
   })
 
-  ctx.on('llm/adapters-updated', () => {
+  const refreshConfigOptions = (): void => {
     for (const record of sessions.values()) record.topologyChanged()
+  }
+  ctx.on('llm/adapters-updated', refreshConfigOptions)
+  ctx.on('llm/models-updated', refreshConfigOptions)
+  ctx.on('credentials/reference-updated', refreshConfigOptions)
+  ctx.on('internal/service', (service: string) => {
+    if (service === 'credentials') refreshConfigOptions()
   })
 
   // Permission requests are a machine policy channel for ACP clients such as
