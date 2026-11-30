@@ -106,3 +106,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `96-tool-result-pruner-open-turn-guard.md` | `fix/tool-result-pruner-open-turn-guard` | upstream `master` `841f76d3c5` | `#14571` |
 | `97-sdk-transport-close-write-guard.md` | `fix/sdk-transport-close-write-guard` | upstream `master` `841f76d3c5` | `#14565` |
 | `98-bundle-enable-clears-profile-disabled.md` | `fix/bundle-enable-clears-profile-disabled` | upstream `master` `841f76d3c5` | `#14574` |
+| `99-atomic-write-same-pid-stale-lock.md` | `fix/atomic-write-same-pid-stale-lock` | upstream `master` `841f76d3c5` | `#14612` |
