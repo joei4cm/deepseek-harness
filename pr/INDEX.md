@@ -107,3 +107,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `97-sdk-transport-close-write-guard.md` | `fix/sdk-transport-close-write-guard` | upstream `master` `841f76d3c5` | `#14565` |
 | `98-bundle-enable-clears-profile-disabled.md` | `fix/bundle-enable-clears-profile-disabled` | upstream `master` `841f76d3c5` | `#14574` |
 | `99-atomic-write-same-pid-stale-lock.md` | `fix/atomic-write-same-pid-stale-lock` | upstream `master` `841f76d3c5` | `#14612` |
+| `100-menu-anchor-publish-guard.md` | `fix/menu-anchor-publish-guard` | upstream `master` `841f76d3c5` | `#14605` |
