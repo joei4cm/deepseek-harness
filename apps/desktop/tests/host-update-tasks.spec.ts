@@ -63,12 +63,19 @@ describe('Desktop Host update task protection', () => {
   it.each(['running', 'nextTurn', 'nextStep'] as const)('counts %s agent work without stopping it', async (kind) => {
     const agent = idleAgent()
     if (kind === 'running') agent.status = 'running'
-    else agent.inbox[kind].push({ queued: true })
+    else agent.inbox[kind].push({ queued: true, source: { kind: 'user' } })
     agents.push(agent)
     expect(await inspect('inspect')).toBe(true)
     agent.status = 'idle'
     agent.inbox.nextTurn.length = 0
     agent.inbox.nextStep.length = 0
+    expect(await inspect('inspect')).toBe(false)
+  })
+
+  it.each(['user-approval', 'schedule'] as const)('does not count a %s next-step notice as update-blocking work', async (source) => {
+    const agent = idleAgent()
+    agent.inbox.nextStep.push({ queued: true, source: { kind: source } })
+    agents.push(agent)
     expect(await inspect('inspect')).toBe(false)
   })
 
