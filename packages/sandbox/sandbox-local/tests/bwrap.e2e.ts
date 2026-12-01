@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readlinkSync, rmSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -149,5 +149,22 @@ describe.skipIf(!bwrapUsable)('sandbox-local: real bwrap confinement', () => {
     expect(result.status).toBe(0)
     expect(result.stdout).toBe('tmp-ok')
     expect(existsSync(target)).toBe(false)
+  })
+
+  it('workspace-write execs a host runtime that lives under the masked temp root', async () => {
+    // An AppImage mounts its installation under /tmp. The ephemeral tmpfs would
+    // hide that installation, and the confined command could not exec the
+    // runtime it was given.
+    const runtime = await tempDir('/tmp')
+    const executable = join(runtime, 'bin', 'host-runtime')
+    await mkdir(join(runtime, 'bin'), { recursive: true })
+    await writeFile(executable, '#!/bin/sh\necho runtime-ok\n', { mode: 0o755 })
+    const workdir = await tempDir(homedir())
+    const sandbox = await provider()
+    sandbox.internals.runtimePath = executable
+    const confined = await sandbox.confine([executable], { mode: 'workspace-write', workspaceRoot: workdir })
+    const result = spawnSync(confined.argv[0] as string, confined.argv.slice(1), { timeout: 30_000, encoding: 'utf8' })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toBe('runtime-ok\n')
   })
 })

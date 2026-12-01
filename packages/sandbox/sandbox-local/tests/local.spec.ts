@@ -20,7 +20,7 @@ import {
   LocalSandboxProvider,
 } from '@deepseek-ai/dsh-sandbox-local'
 import type { Config } from '@deepseek-ai/dsh-sandbox-local'
-import { bwrapProfileArgs, landlockProfileArgs, seatbeltProfileArgs } from '../src/profiles.ts'
+import { bwrapProfileArgs, landlockProfileArgs, maskedTempRootEntry, seatbeltProfileArgs } from '../src/profiles.ts'
 
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
 const WW: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
@@ -104,6 +104,41 @@ describe('profile dialects', () => {
       '--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent',
       '--tmpfs', '/tmp', '--bind', realWs, realWs, '--bind', realExtra, realExtra,
     ])
+  })
+
+  it('bwrap workspace-write keeps the host runtime visible when the installation lives under the masked temp root', () => {
+    // An AppImage mounts its installation under /tmp; the ephemeral tmpfs would
+    // otherwise hide the runtime the confined command has to exec.
+    expect(bwrapProfileArgs(WW, '/tmp/.mount_dsh/resources/primary-runtime/dependencies/node/bin/node')).toEqual([
+      '--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent',
+      '--tmpfs', '/tmp', '--bind', '/ws', '/ws',
+      '--ro-bind', '/tmp/.mount_dsh', '/tmp/.mount_dsh',
+    ])
+  })
+
+  it('bwrap workspace-write leaves the masked temp root alone when the runtime lives outside it', () => {
+    expect(bwrapProfileArgs(WW, '/opt/dsh/resources/primary-runtime/dependencies/node/bin/node')).toEqual([
+      '--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent',
+      '--tmpfs', '/tmp', '--bind', '/ws', '/ws',
+    ])
+  })
+
+  it('bwrap read-only neither masks the temp root nor keeps an entry of it visible', () => {
+    expect(bwrapProfileArgs(RO, '/tmp/.mount_dsh/resources/primary-runtime/dependencies/node/bin/node')).toEqual([
+      '--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent',
+    ])
+  })
+
+  it.each([
+    ['/tmp/.mount_dsh/bin/node', '/tmp/.mount_dsh'],
+    ['/tmp/dsh/bin/node', '/tmp/dsh'],
+    ['/tmp/node', '/tmp/node'],
+    ['/tmp', undefined],
+    ['/tmp//node', undefined],
+    ['/tmpish/node', undefined],
+    ['/opt/dsh/bin/node', undefined],
+  ])('reads the masked temp root entry of %s as %s', (path, entry) => {
+    expect(maskedTempRootEntry(path)).toBe(entry)
   })
 
   it('landlock workspace-write adds each explicit extra root to the writable list', () => {
@@ -222,6 +257,16 @@ describe('the platform chains', () => {
       runnerFailureRules: [{ fatalSignatures: ['bwrap: '] }],
     })
     expect(probeLandlock).not.toHaveBeenCalled()
+  })
+
+  it('linux keeps the host runtime entry visible when the installation lives under the masked temp root', async () => {
+    // An AppImage mounts its installation under /tmp; the ephemeral tmpfs would
+    // otherwise hide the runtime the confined command has to exec.
+    const runtimePath = '/tmp/.mount_dsh/resources/primary-runtime/dependencies/node/bin/node'
+    const probeBwrap = vi.fn(() => true)
+    const { sandbox } = await setup({}, { platform: 'linux', probeBwrap, probeLandlock: () => 'full', runtimePath })
+    const confined = await sandbox.confine(['true'], WW)
+    expect(confined.argv).toEqual(['bwrap', ...bwrapProfileArgs(WW, runtimePath), '--', 'true'])
   })
 
   it('linux falls back to the launcher when the bwrap probe fails, speaking the landlock dialect', async () => {
