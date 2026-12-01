@@ -2273,6 +2273,46 @@ describe('version checks and updates', () => {
     expect(listVersions).toHaveBeenCalledTimes(2)
   })
 
+  it('settles a rejected version request as an unknown refusal and frees the package for a retry', async () => {
+    const listVersions = vi.fn()
+      .mockRejectedValueOnce(new Error('socket closed'))
+      .mockRejectedValueOnce('plain failure')
+    const { face, state } = bench({ listVersions })
+    face.checkVersions('dsh-better-sidebar')
+    await vi.waitFor(() => {
+      expect(state().versions['dsh-better-sidebar']).toMatchObject({
+        phase: 'done',
+        list: { status: 'refused', problem: 'unknown', reason: 'socket closed', attempts: [] },
+      })
+    })
+    face.checkVersions('dsh-better-sidebar')
+    await vi.waitFor(() => { expect(listVersions).toHaveBeenCalledTimes(2) })
+    await vi.waitFor(() => {
+      expect(state().versions['dsh-better-sidebar']).toMatchObject({
+        phase: 'done',
+        list: { status: 'refused', problem: 'unknown', reason: 'plain failure', attempts: [] },
+      })
+    })
+  })
+
+  it('keeps a refresh ready when a registry package\'s version request rejects', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { controller, face, state } = bench({
+      listBundles: vi.fn(() => Promise.resolve(ok([UPDATABLE]))),
+      listVersions: vi.fn(() => Promise.reject(new Error('socket closed'))),
+    })
+    await controller.load()
+    face.refresh()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(state().refreshStatus).toBe('idle')
+    expect(state().status).toBe('ready')
+    expect(state().versions[UPDATABLE.name]).toMatchObject({
+      phase: 'done',
+      list: { status: 'refused', problem: 'unknown', reason: 'socket closed', attempts: [] },
+    })
+  })
+
   it('forgets a check answered for another installed version, or for a package that is no longer updatable', async () => {
     const listBundles = vi.fn(() => Promise.resolve(ok([UPDATABLE, { ...UPDATABLE, name: 'dsh-a' }])))
     const { controller, face, state } = bench({ listBundles, listVersions: vi.fn(() => Promise.resolve(ok(LISTED))) })

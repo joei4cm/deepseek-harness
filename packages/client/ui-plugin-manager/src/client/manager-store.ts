@@ -971,9 +971,15 @@ export class PluginManagerController {
     if (this.disposed || (update?.phase === 'running' && update.packageName === packageName)) return Promise.resolve()
     this.patchVersions(packageName, { phase: 'checking' })
     const check = (async () => {
-      // The generated Remote takes every business argument before its optional signal; `{}` asks the Host's own plan.
-      const answer = await this.ctx.remote.pluginManager.listVersions(packageName, {})
-      const list: PluginVersionList = answer.ok ? answer.value : { status: 'refused', problem: 'unknown', reason: answer.error.message, attempts: [] }
+      let list: PluginVersionList
+      try {
+        // The generated Remote takes every business argument before its optional signal; `{}` asks the Host's own plan.
+        const answer = await this.ctx.remote.pluginManager.listVersions(packageName, {})
+        list = answer.ok ? answer.value : { status: 'refused', problem: 'unknown', reason: answer.error.message, attempts: [] }
+      } catch (error) {
+        // A rejected request settles like a refused answer, so the card leaves `checking`.
+        list = { status: 'refused', problem: 'unknown', reason: error instanceof Error ? error.message : String(error), attempts: [] }
+      }
       this.patchVersions(packageName, { phase: 'done', list, checkedAt: Date.now() })
     })().finally(() => { this.versionChecks.delete(packageName) })
     this.versionChecks.set(packageName, check)
