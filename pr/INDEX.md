@@ -120,3 +120,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `110-desktop-windows-cua-helper.md` | `fix/desktop-windows-cua-helper` | upstream `master` `841f76d3c5` | `#14681` |
 | `111-sandbox-temp-root-host-runtime.md` | `fix/sandbox-temp-root-host-runtime` | upstream `master` `841f76d3c5` | `#14674` |
 | `112-subprocess-android-process-inspector.md` | `fix/subprocess-android-process-inspector` | upstream `master` `841f76d3c5` | `#14688` |
+| `113-queue-dock-transcript-placement.md` | `fix/queue-dock-transcript-placement` | upstream `master` `841f76d3c5` | `#14664` |
