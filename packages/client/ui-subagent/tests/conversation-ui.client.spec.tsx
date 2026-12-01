@@ -43,7 +43,7 @@ type SectionStore = ReturnType<ReturnType<typeof createSubagentsSectionStore>['c
 type HeaderCatalogProps = SubagentHeaderLineageProps & { dismissOverlay?: () => void; store?: SectionStore | undefined }
 
 type CatalogFixtureEntry<Entry = SubagentCatalogEntry> = Entry extends SubagentCatalogEntry
-  ? Omit<Entry, 'createdAt'> & { activity: 'running' | 'inactive' }
+  ? Omit<Entry, 'createdAt'> & { createdAt?: number; activity: 'running' | 'inactive' }
   : never
 
 type CatalogFixture = {
@@ -98,7 +98,7 @@ function props(
     projectionsBySession: Object.fromEntries(Object.entries(catalogs).map(([id, catalog]) => [id, {
       state: catalog.state, error: catalog.error,
       values: {
-        subagentCatalog: catalog.entries.map(({ activity: _activity, ...entry }) => ({ ...entry, createdAt: 1 })),
+        subagentCatalog: catalog.entries.map(({ activity: _activity, ...entry }) => ({ ...entry, createdAt: entry.createdAt ?? 1 })),
       },
     }])) ,
   } satisfies SessionListState
@@ -1404,8 +1404,8 @@ describe('SubagentsSection', () => {
       // The stand-in row of a Session outside the Host list carries no update time.
       'unlisted': { updated: 0 },
     }))} />)
-    // `unlisted` has no update time and `unknown` no summary: both sort by the fixture's creation time, 1, in catalog order.
-    expect(shownRows()).toEqual(['late-run', 'early-run', 'new-done', 'old-done', 'unlisted', 'unknown'])
+    // Both untimed rows have creation time 1, so the later catalog entry comes first.
+    expect(shownRows()).toEqual(['late-run', 'early-run', 'new-done', 'old-done', 'unknown', 'unlisted'])
     expect(fold()).toBeNull()
   })
 
@@ -1419,11 +1419,17 @@ describe('SubagentsSection', () => {
     expect(shownRows()).toEqual(['untimed', 'timed'])
   })
 
-  it('keeps catalog order among rows that tie', () => {
-    const entries = [member('a'), member('b', 'running'), member('c'), member('d', 'running')]
-    const summaries = timed({ a: { updated: 7 }, b: { running: 3 }, c: { updated: 7 }, d: { running: 3 } })
+  it('breaks activity-time ties by creation time and then newest catalog entry', () => {
+    const entries = [
+      { ...member('a'), createdAt: 2 }, { ...member('b', 'running'), createdAt: 1 },
+      { ...member('c'), createdAt: 1 }, { ...member('d', 'running'), createdAt: 2 },
+      { ...member('e'), createdAt: 2 }, { ...member('f', 'running'), createdAt: 1 },
+    ]
+    const summaries = timed({
+      a: { updated: 7 }, b: { running: 3 }, c: { updated: 7 }, d: { running: 3 }, e: { updated: 7 }, f: { running: 3 },
+    })
     render(<HeaderCatalog {...props(catalog({ entries }), {}, summaries)} />)
-    expect(shownRows()).toEqual(['b', 'd', 'a', 'c'])
+    expect(shownRows()).toEqual(['d', 'f', 'b', 'e', 'a', 'c'])
   })
 
   it('shows six rows in full and holds two back from seven, behind a fold control that shows them and folds again', () => {
@@ -1433,14 +1439,14 @@ describe('SubagentsSection', () => {
     expect(fold()).toBeNull()
     full.unmount()
     render(<HeaderCatalog {...props(catalog({ entries: [...six, member('g')] }))} />)
-    expect(shownRows()).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(shownRows()).toEqual(['g', 'f', 'e', 'd', 'c'])
     const control = fold() as HTMLElement
     expect([control.textContent, control.getAttribute('aria-label'), control.getAttribute('aria-expanded')])
       .toEqual(['显示其余 2 个', '显示其余 2 个（子智能体）', 'false'])
     // The control follows the tree instead of joining it, so the tree holds only its rows.
     expect(screen.getByRole('tree').contains(control)).toBe(false)
     fireEvent.click(control)
-    expect(shownRows()).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+    expect(shownRows()).toEqual(['g', 'f', 'e', 'd', 'c', 'b', 'a'])
     expect([fold()?.textContent, fold()?.getAttribute('aria-label'), fold()?.getAttribute('aria-expanded')])
       .toEqual(['收起', '收起（子智能体）', 'true'])
     fireEvent.click(fold() as HTMLElement)

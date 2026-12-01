@@ -1058,14 +1058,14 @@ describe('web e2e: persisted subagent conversation and human continuation', () =
     if (parent === undefined) throw new Error('fold fixture requires the live parent')
     await page.getByRole('tree', { name: 'Sessions' })
       .getByRole('treeitem', { name: /Ask a research subagent to/ }).click()
-    // Six catalog-only members, each created after every row so far: the Client holds no summary for them,
-    // so they sort by when the parent created them, the latest first.
+    // Six catalog-only members share one creation time later than existing rows.
+    // Their reverse catalog order decides which members appear above the fold.
     const createdAfter = Date.now() + 60_000
     for (let index = 0; index < 6; index++) {
       parent.session.append('subagent/catalog', {
         version: 0,
         childId: brandString<sessionId>(`fold-member-${String(index)}`),
-        childCreatedAt: createdAfter + index,
+        childCreatedAt: createdAfter,
         mode: 'one-shot',
         label: `fold member ${String(index)}`,
       })

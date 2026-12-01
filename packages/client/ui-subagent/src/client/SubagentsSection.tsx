@@ -57,8 +57,8 @@ function useCatalogs({ useSessions, useSessionStatus }: Pick<SubagentsSectionPro
  * sorts by the start of its open turn and another one by its Session's last
  * update. A subagent the Client holds neither for sorts by when its parent
  * created it: its turn timing is not read yet, or its Session is not in the
- * Host list, whose stand-in row carries no update time. Rows that tie keep
- * their catalog order.
+ * Host list, whose stand-in row carries no update time. Rows with the same
+ * activity time sort by creation time, then by reverse catalog order.
  * @param entries - the Session's direct subagents in catalog order.
  * @param summaries - Session list rows by id.
  * @returns the entries in display order.
@@ -67,16 +67,17 @@ function sectionOrder(
   entries: SubagentCatalogSnapshot['entries'], summaries: ReturnType<typeof deriveSummaries>,
 ): SubagentCatalogSnapshot['entries'] {
   return entries
-    .map((entry) => {
+    .map((entry, index) => {
       const summary = summaries[entry.id]
       const running = entry.activity === 'running'
       // A Session is last updated after it is created, so the later of the two is the update time when the Client has one.
       const at = running
         ? summary?.projectionValues?.subagentTiming?.active?.since ?? entry.createdAt
         : Math.max(summary?.updatedAt ?? 0, entry.createdAt)
-      return { entry, running, at }
+      return { entry, running, at, index }
     })
-    .sort((left, right) => Number(right.running) - Number(left.running) || right.at - left.at)
+    .sort((left, right) => Number(right.running) - Number(left.running) || right.at - left.at
+      || right.entry.createdAt - left.entry.createdAt || right.index - left.index)
     .map(row => row.entry)
 }
 
