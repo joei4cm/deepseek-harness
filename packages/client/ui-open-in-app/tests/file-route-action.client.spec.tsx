@@ -30,7 +30,7 @@ it('queries the authorized route, selects a handler, and keeps reveal last', asy
   expect(p.onAction).toHaveBeenLastCalledWith('open', 'music')
   expect(p.report).toHaveBeenLastCalledWith({ kind: 'opened' })
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['open.title'].replace('{app}', 'Music') })) })
-  expect(p.onAction).toHaveBeenLastCalledWith('open', undefined)
+  expect(p.onAction).toHaveBeenLastCalledWith('open', 'music')
 })
 
 it.each(['http', 'transport', 'invalid'] as const)('keeps reveal available after a %s query failure', async (failure) => {

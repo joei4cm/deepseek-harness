@@ -66,12 +66,15 @@ describe('OpenPathAction visibility', () => {
 })
 
 describe('OpenPathAction gestures', () => {
-  it('opens the file in its default application from the main button and reveals it from the menu', async () => {
+  it('opens the file in its labelled application from the main button and reveals it from the menu', async () => {
     const b = bench()
     render(<OpenPathAction {...b.props} />)
     const main = await screen.findByRole('button', { name: t('open.title', { app: 'Music' }) })
     await act(async () => { fireEvent.click(main) })
-    expect(b.openPath).toHaveBeenLastCalledWith(ABSOLUTE_PATH, 'open', undefined)
+    // The label names Music, so the click requests it explicitly even though
+    // the Host also marked it the default: a bare default open resolves the
+    // file's type through a different detector and can launch another app.
+    expect(b.openPath).toHaveBeenLastCalledWith(ABSOLUTE_PATH, 'open', '/Music.app')
     fireEvent.click(screen.getByRole('button', { name: zh['path.more'] }))
     await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: zh['path.reveal'] })) })
     expect(b.openPath).toHaveBeenLastCalledWith(ABSOLUTE_PATH, 'reveal', undefined)
@@ -122,7 +125,7 @@ describe('OpenPathEmptyAction', () => {
     render(<OpenPathEmptyAction {...b.props} />)
     await act(async () => {})
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: zh['path.open'] })) })
-    expect(b.openPath).toHaveBeenCalledWith(ABSOLUTE_PATH, 'open', undefined)
+    expect(b.openPath).toHaveBeenCalledWith(ABSOLUTE_PATH, 'open', '/Music.app')
     expect(b.report).toHaveBeenCalledWith({ kind: 'opened' })
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -162,7 +165,7 @@ it('shows the default icon and current application list, and selects an applicat
   await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Player' })) })
   expect(b.openPath).toHaveBeenLastCalledWith(ABSOLUTE_PATH, 'open', '/Player.app')
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: t('open.title', { app: 'Music' }) })) })
-  expect(b.openPath).toHaveBeenLastCalledWith(ABSOLUTE_PATH, 'open', undefined)
+  expect(b.openPath).toHaveBeenLastCalledWith(ABSOLUTE_PATH, 'open', '/Music.app')
 })
 
 

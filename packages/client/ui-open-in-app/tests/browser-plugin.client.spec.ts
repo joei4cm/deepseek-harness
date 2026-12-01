@@ -258,7 +258,8 @@ describe('open-in-app browser half', () => {
         fireEvent.click(screen.getByRole('button', { name: en['path.more'] }))
         fireEvent.click(screen.getByRole('menuitem', { name: en['path.reveal'] }))
       } else fireEvent.click(screen.getByRole('button', { name: 'Open in Editor' }))
-      expect(onAction).toHaveBeenCalledWith(action, undefined)
+      // The main button names Editor, so it requests that application explicitly.
+      expect(onAction).toHaveBeenCalledWith(action, action === 'open' ? 'editor' : undefined)
       control.unmount()
       expect(screen.queryByRole('button')).toBeNull()
       expect(screen.queryByRole('alert')).toBeNull()

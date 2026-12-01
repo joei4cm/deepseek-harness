@@ -100,9 +100,12 @@ export function OpenTargetButton(props: OpenTargetButtonProps): ReactNode {
   const run = (operation: OpenTargetOperation): void => { setMenuOpen(false); act(operation) }
   const primary = (): void => {
     if (revealDefault) { run({ kind: 'reveal' }); return }
-    // The Host's default marker is best effort. With none, request the application
-    // this control names instead of letting the OS resolve the association again.
-    if (preferred !== undefined && preferred.id !== defaultId) { run({ kind: 'application', id: preferred.id }); return }
+    // A file's label names this application, so the click launches it explicitly:
+    // the Host's default marker and a bare default open resolve the file's type
+    // through different detectors, which can disagree and open another app.
+    // Directory consumers map both operations to the same target, so they keep
+    // the Host's default marker.
+    if (preferred !== undefined && (kind === 'file' || preferred.id !== defaultId)) { run({ kind: 'application', id: preferred.id }); return }
     run({ kind: 'default' })
   }
   const icon = props.loading === true && preferred === undefined
