@@ -115,3 +115,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `105-markdown-line-navigation.md` | `fix/markdown-line-navigation` | upstream `master` `841f76d3c5` | `#14646` |
 | `106-scope-tag-symbol-for.md` | `fix/scope-tag-symbol-for` | upstream `master` `841f76d3c5` | `#14654` |
 | `107-plugin-manager-version-check-rejection.md` | `fix/plugin-manager-version-check-rejection` | upstream `master` `841f76d3c5` | `#14648` |
+| `108-open-target-explicit-file-application.md` | `fix/open-target-explicit-file-application` | upstream `master` `841f76d3c5` | `#14660` |
