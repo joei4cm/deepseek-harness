@@ -118,3 +118,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `108-open-target-explicit-file-application.md` | `fix/open-target-explicit-file-application` | upstream `master` `841f76d3c5` | `#14660` |
 | `109-app-boot-expose-internals.md` | `fix/app-boot-expose-internals` | upstream `master` `841f76d3c5` | `#14678` |
 | `110-desktop-windows-cua-helper.md` | `fix/desktop-windows-cua-helper` | upstream `master` `841f76d3c5` | `#14681` |
+| `111-sandbox-temp-root-host-runtime.md` | `fix/sandbox-temp-root-host-runtime` | upstream `master` `841f76d3c5` | `#14674` |
