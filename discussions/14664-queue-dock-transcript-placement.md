@@ -6,7 +6,7 @@ The Client derived a submission's placement from the running bit alone, and that
 
 The proposed client change reads the turn state from the durable log's turn boundaries and uses it beside the running bit. A durable next-turn insertion moves a waiting Chat echo into the queue, where the Inbox projection hands it over to the Host's own row. A history window that starts inside a turn still yields the turn state, an inherited fork seed does not, and the first prompt of an idle session stays in Chat until its own turn claims it.
 
-Focused tests cover the prediction, the Host proof, the projection arriving first, a truncated history, an inherited seed, and the idle first prompt. A recording from the branch's own build, with a real model round, shows the queued prompt in the strip above the composer, where it can be edited or removed while the turn runs. The design review and CI are still pending. [Discussion #14664](https://github.com/deepseek-ai/deepseek-harness/discussions/14664)
+Focused tests cover the prediction, the Host proof, the projection arriving first, a truncated history, an inherited seed, and the idle first prompt. A local application check showed the queued prompt in the strip and the editor opening; it did not reproduce the stale-status race. A publishable demonstration, design review and CI are still pending. [Discussion #14664](https://github.com/deepseek-ai/deepseek-harness/discussions/14664)
 
 ## 中文
 
@@ -14,4 +14,4 @@ Focused tests cover the prediction, the Host proof, the projection arriving firs
 
 这个客户端改动从持久日志的轮次边界读出轮次状态，并把它与运行状态一起用于推导位置；持久 `next-turn` 插入会把等待中的 Chat 回显移入队列，再由 Inbox 投影交接给 Host 的队列行。从轮次内部开始的历史窗口仍能读出轮次状态，继承的 fork seed 不参与该判断，空闲会话的首条提示词仍留在 Chat，直到自己的轮次领取它。
 
-定向测试覆盖了预测、Host 证明、投影先到、截断历史、继承 seed 与空闲首条提示词。另有一段来自分支自身构建、使用真实模型轮次的录制，显示排队提示词出现在输入框上方的队列条中，轮次运行期间可以编辑或删除。设计评审与 CI 仍待完成。[Discussion #14664](https://github.com/deepseek-ai/deepseek-harness/discussions/14664)
+定向测试覆盖了预测、Host 证明、投影先到、截断历史、继承 seed 与空闲首条提示词。本地应用检查显示排队提示词出现在队列条中，且编辑器可以打开；该检查未复现状态滞后竞态。可发布的演示、设计评审与 CI 仍待完成。[Discussion #14664](https://github.com/deepseek-ai/deepseek-harness/discussions/14664)
