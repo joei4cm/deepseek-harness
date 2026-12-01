@@ -34,7 +34,7 @@ export type PendingSubmissionAttachment =
   | PendingSubmissionImageAttachment
   | PendingSubmissionFileAttachment
 
-/** Client surface selected when a local submission begins. */
+/** Client surface for a local submission echo. */
 export type PendingSubmissionPlacement = 'transcript' | 'queued' | 'steering'
 
 /**
@@ -46,7 +46,8 @@ export type PendingSubmissionPlacement = 'transcript' | 'queued' | 'steering'
 export interface PendingSubmission {
   /** The prompt RPC identity; the durable `user/message` source echoes it as `rpcId`. */
   readonly requestId: SessionRequestId
-  /** Surface fixed at submission time; Inbox acceptance does not move a Chat echo into the dock. */
+  /** Initially derived from running state and durable turn state; a durable next-turn
+   *  insertion can move a waiting Chat echo to the queue. */
   readonly placement: PendingSubmissionPlacement
   /** Client wall-clock ms when the submission began. */
   readonly time: number

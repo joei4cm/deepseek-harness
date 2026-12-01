@@ -184,6 +184,129 @@ describe('beginSubmission', () => {
     expect(session.getSnapshot().pendingSubmissions).toEqual([])
   })
 
+  it('predicts the queue while the durable turn state is open', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    await session.open()
+    await pushEvent(mock, ev.turnStart(SessionSeq(0), 1))
+    const handle = await submitAccepted(session, { mode: 'queue', text: 'behind turn', attachments: [] })
+    expect(session.getSnapshot().pendingSubmissions).toMatchObject([{ requestId: handle.requestId, placement: 'queued' }])
+  })
+
+  it('moves a stale-idle echo into the queue when the host proves the prompt waits', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    await session.open()
+    const onRetire = vi.fn()
+    const handle = await submitAccepted(session, { mode: 'queue', text: 'behind turn', attachments: [], onRetire })
+    const message = queuedItem(handle.requestId)
+    expect(session.getSnapshot().pendingSubmissions).toMatchObject([{ requestId: handle.requestId, placement: 'transcript' }])
+    await pushEvent(mock, ev.turnStart(SessionSeq(0), 1))
+    await pushEvent(mock, {
+      type: 'agent/inbox/spliced', seq: SessionSeq(1), time: 2,
+      data: { target: 'next-turn', start: 0, inserted: [message] },
+    })
+    expect(session.getSnapshot().pendingSubmissions).toMatchObject([{ requestId: handle.requestId, placement: 'queued' }])
+    expect(onRetire).not.toHaveBeenCalled()
+    session.projections.apply('inbox', { 'next-turn': [message], 'next-step': [] }, SessionSeq(1))
+    await settleFrames()
+    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+    expect(onRetire).toHaveBeenCalledExactlyOnceWith({ reason: 'observed', attachments: [] })
+  })
+
+  it('hands off a stale-idle echo when the newer inbox projection arrives first', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    await session.open()
+    const onRetire = vi.fn()
+    const handle = await submitAccepted(session, { mode: 'queue', text: 'queued', attachments: [], onRetire })
+    const message = queuedItem(handle.requestId)
+    session.projections.apply('inbox', { 'next-turn': [message], 'next-step': [] }, SessionSeq(2))
+    await Promise.resolve()
+    expect(session.getSnapshot().pendingSubmissions).toMatchObject([{ placement: 'transcript' }])
+    await pushEvent(mock, ev.turnStart(SessionSeq(0), 1))
+    await pushEvent(mock, {
+      type: 'agent/inbox/spliced', seq: SessionSeq(1), time: 2,
+      data: { target: 'next-turn', start: 0, inserted: [message] },
+    })
+    await settleFrames()
+    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+    expect(onRetire).toHaveBeenCalledExactlyOnceWith({ reason: 'observed', attachments: [] })
+  })
+
+  it('predicts the queue from a follow history that opens a turn', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    mock.stream(FOLLOW, followScript(history([ev.turnStart(SessionSeq(0), 1)])))
+    await session.open()
+    const handle = await submitAccepted(session, { mode: 'queue', text: 'queued', attachments: [] })
+    await pushEvent(mock, {
+      type: 'agent/inbox/spliced', seq: SessionSeq(1), time: 2,
+      data: { target: 'next-turn', start: 0, inserted: [queuedItem(handle.requestId)] },
+    })
+    expect(session.getSnapshot().pendingSubmissions).toMatchObject([{ placement: 'queued' }])
+  })
+
+  it('predicts the queue from a follow history that starts inside a turn', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    mock.stream(FOLLOW, followScript(history([ev.stepStart(SessionSeq(10), 1)], true)))
+    await session.open()
+    const handle = await submitAccepted(session, { mode: 'queue', text: 'queued', attachments: [] })
+    await pushEvent(mock, {
+      type: 'agent/inbox/spliced', seq: SessionSeq(11), time: 12,
+      data: { target: 'next-turn', start: 0, inserted: [queuedItem(handle.requestId)] },
+    })
+    expect(session.getSnapshot().pendingSubmissions).toMatchObject([{ placement: 'queued' }])
+  })
+
+  it('reads the turn state from the session\'s own events, not from an inherited seed', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    mock.stream(FOLLOW, followScript(history([
+      ev.stepStart(SessionSeq(0), 1),
+      { type: 'session/end-seed', seq: SessionSeq(1), time: 2, data: { inherited: true } },
+    ], true)))
+    await session.open()
+    await submitAccepted(session, { mode: 'queue', text: 'queued', attachments: [] })
+    expect(session.getSnapshot().pendingSubmissions).toMatchObject([{ placement: 'transcript' }])
+  })
+
+  it('keeps a waiting echo in Chat across a follow-window replay', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    await session.open()
+    const handle = await submitAccepted(session, { mode: 'queue', text: 'idle opening', attachments: [] })
+    const message = queuedItem(handle.requestId)
+    await pushEvent(mock, {
+      type: 'agent/inbox/spliced', seq: SessionSeq(0), time: 1,
+      data: { target: 'next-turn', start: 0, inserted: [message] },
+    })
+    const replacement = historyValue([
+      {
+        type: 'agent/inbox/spliced', seq: SessionSeq(0), time: 1,
+        data: { target: 'next-turn', start: 0, inserted: [message] },
+      },
+    ])
+    mock.stream(FOLLOW, followScript({ ok: true, value: replacement }))
+    await session.resync()
+    expect(session.getSnapshot().pendingSubmissions).toMatchObject([{ placement: 'transcript' }])
+  })
+
+  it('keeps an idle echo in Chat until its first turn claims it', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    await session.open()
+    const handle = await submitAccepted(session, { mode: 'queue', text: 'idle opening', attachments: [] })
+    const message = queuedItem(handle.requestId)
+    await pushEvent(mock, {
+      type: 'agent/inbox/spliced', seq: SessionSeq(0), time: 1,
+      data: { target: 'next-turn', start: 0, inserted: [message] },
+    })
+    expect(session.getSnapshot().pendingSubmissions).toMatchObject([{ requestId: handle.requestId, placement: 'transcript' }])
+    await pushEvent(mock, ev.turnStart(SessionSeq(1), 1))
+    await pushEvent(mock, {
+      type: 'agent/inbox/spliced', seq: SessionSeq(2), time: 3,
+      data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] },
+    })
+    await pushEvent(mock, promptEvent(SessionSeq(3), handle.requestId))
+    session.projections.apply('inbox', { 'next-turn': [], 'next-step': [] }, SessionSeq(2))
+    await settleFrames()
+    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+  })
+
   it('derives and captures the echo placement from running state and delivery mode', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID)
     await submitAccepted(session, { mode: 'queue', text: '空闲', attachments: [] })

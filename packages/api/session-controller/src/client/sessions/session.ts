@@ -124,6 +124,8 @@ export class Session implements SessionFace {
   private readonly stopObservingInbox: () => void
   private readonly assistantStream = new ClientAssistantStream()
   private running = false
+  /** Durable turn state: a turn stays open until its `turn/end` reaches the Client. */
+  private turnOpen = false
   private address: SubagentAddress | undefined
   /**
    * Sticky send marker, private input of the composerPhase derivation: set
@@ -145,7 +147,7 @@ export class Session implements SessionFace {
   /** Per-echo settlement state; `retiring` latches the first observation so a
    *  Inbox projection and its durable event cannot both retire one echo. */
   private readonly submissionSettlements = new Map<SessionRequestId, {
-    readonly placement: PendingSubmission['placement']
+    placement: PendingSubmission['placement']
     /** Latest received Inbox position; null means removed from that queue. */
     receipt?: {
       readonly target: InboxTarget
@@ -243,7 +245,10 @@ export class Session implements SessionFace {
    */
   beginSubmission(input: BeginSubmissionInput): SubmissionHandle {
     const requestId = randomUUID() as SessionRequestId
-    const placement = this.running ? input.mode === 'steer' ? 'steering' : 'queued' : 'transcript'
+    // The Host queues every prompt that arrives while a turn runs. The running bit
+    // can lag behind the Host, so the durable turn state decides the placement too.
+    const busy = this.running || this.turnOpen
+    const placement = busy ? input.mode === 'steer' ? 'steering' : 'queued' : 'transcript'
     this.pendingSubmissions = [...this.pendingSubmissions, {
       requestId,
       placement,
@@ -719,6 +724,7 @@ export class Session implements SessionFace {
     this.openPromise = null
     this.openState = 'cold'
     this.openError = null
+    this.turnOpen = false
     this.baseSeq = SessionLogOffset(0)
     this.hasMore = false
     this.eventSource.replace([], false)
@@ -751,6 +757,7 @@ export class Session implements SessionFace {
   private async doOpen(generation: number): Promise<void> {
     this.openState = 'loading'
     this.openError = null
+    this.turnOpen = false
     this.notifier.markDirty()
     const events = new SessionEventStream(this.remote, this.sessionAddress(), {
       publish: (change) => {
@@ -836,11 +843,15 @@ export class Session implements SessionFace {
         }
       }
     }
-    for (const entry of visible) this.observeSubmissionEvent(entry.event)
+    this.turnOpen = this.turnOpenAtWindowStart(visible)
+    for (const entry of visible) {
+      this.observeTurnBoundary(entry.event)
+      this.observeSubmissionEvent(entry.event)
+    }
     if (projections !== undefined) {
       const inbox = projections.values.inbox as InboxState | undefined
       for (const target of ['next-turn', 'next-step'] as const) {
-        this.observeSubmissionInsertions(target, inbox?.[target] ?? [], 0, projections.asOfSeq)
+        this.observeSubmissionInsertions(target, inbox?.[target] ?? [], 0, projections.asOfSeq, 'baseline')
       }
     }
     this.notifier.markDirty()
@@ -893,6 +904,7 @@ export class Session implements SessionFace {
   /** Append one stream-validated live event. */
   private appendLive(entry: SessionLiveEventEntry): boolean {
     const event = entry.event
+    this.observeTurnBoundary(event)
     const awaitingFirstTurn = this.firstPromptPendingTurn
     if (event.type === 'turn/start') this.firstPromptPendingTurn = false
     this.eventSource.append(entry)
@@ -919,7 +931,7 @@ export class Session implements SessionFace {
           index: removed ? null : receipt.index < start ? receipt.index : receipt.index + inserted.length - removedCount,
         }
       }
-      this.observeSubmissionInsertions(target, inserted, start, event.seq)
+      this.observeSubmissionInsertions(target, inserted, start, event.seq, 'durable')
       // A queued echo waits for the inbox projection the queue dock renders, which can arrive after this
       // event; retiring it here would empty the dock for a frame. A claim in the same projection notification
       // still retires it through the durable user message.
@@ -936,17 +948,98 @@ export class Session implements SessionFace {
     if (event.type === 'user/message') this.observeSubmissionMessage(event.data, true)
   }
 
-  private observeSubmissionInsertions(target: InboxTarget, messages: readonly UserMessage[], start: number, seq: number): void {
+  /**
+   * Whether a turn was already running when a replace window starts.
+   *
+   * Only the session's own events decide it: a fork seed carries the turns of
+   * its parent. The first turn-scoped event settles the state, because
+   * `turn/start` opens the first turn of the window while every other
+   * turn-scoped event belongs to a turn that started before the window.
+   */
+  private turnOpenAtWindowStart(entries: readonly SessionEventLikeEntry[]): boolean {
+    let own = 0
+    for (const [index, { event }] of entries.entries()) {
+      if (event.type === 'session/end-seed') own = index + 1
+    }
+    for (let index = own; index < entries.length; index++) {
+      const event = entries[index]?.event
+      if (event === undefined) continue
+      if (event.type === 'turn/start') return false
+      if (isTurnScoped(event)) return true
+    }
+    return false
+  }
+
+  private observeTurnBoundary(event: SessionEventLike): void {
+    if (event.type === 'turn/start') this.turnOpen = true
+    else if (event.type === 'turn/end') this.turnOpen = false
+  }
+
+  /**
+   * Observe one batch of Inbox insertions.
+   *
+   * Only durable evidence settles the placement: a projection frame confirms that
+   * a row exists but carries no turn state, so it cannot tell a waiting row from
+   * one the next turn is about to claim.
+   * @param target - queue the rows were inserted into.
+   * @param messages - inserted rows, in queue order.
+   * @param start - queue index of the first inserted row.
+   * @param seq - durable seq of the evidence.
+   * @param mode - evidence source: a durable splice, a projection frame, or the connect baseline.
+   */
+  private observeSubmissionInsertions(
+    target: InboxTarget, messages: readonly UserMessage[], start: number, seq: number,
+    mode: 'durable' | 'projection' | 'baseline',
+  ): void {
     for (const [index, message] of messages.entries()) {
       const source = message.source
       if (source.kind !== 'user' || !('rpcId' in source)) continue
       const settlement = this.submissionSettlements.get(source.rpcId)
-      if (settlement === undefined || settlement.retiring || (settlement.receipt?.seq ?? -1) > seq) continue
+      if (settlement === undefined || settlement.retiring) continue
+      if (mode !== 'durable' && (settlement.receipt?.seq ?? -1) > seq) continue
       // Either proof accepts a prompt; an Inbox row can reach the Client before the prompt receipt. Later splices
       // move the recorded position, so a canceled splice that removes the row retires its echo, queued ones
       // included; a queued echo otherwise leaves once the queue dock renders its row or its message is admitted.
-      settlement.receipt = { target, seq, index: start + index, attachments: attachmentRefsIn(message.content) }
+      const attachments = attachmentRefsIn(message.content)
+      if ((settlement.receipt?.seq ?? -1) <= seq) {
+        settlement.receipt = { target, seq, index: start + index, attachments }
+      }
+      if (mode === 'durable' && settlement.placement === 'transcript' && target === 'next-turn'
+        && (this.turnOpen || start + index > 0)) {
+        this.queueSubmission(source.rpcId, seq, attachments)
+      }
       this.acceptPrompt(source.rpcId)
+    }
+  }
+
+  /**
+   * Move one echo from Chat to the queue.
+   *
+   * The Host queues a prompt that arrives while a turn runs, and the Client can
+   * reach that decision with a stale running bit. The durable insertion settles
+   * the placement: the prompt waits when a turn was open, or when another queued
+   * prompt waits ahead of it.
+   */
+  private queueSubmission(
+    requestId: SessionRequestId,
+    seq: number,
+    attachments: readonly (ImageAttachmentRef | FileAttachmentRef)[],
+  ): void {
+    const settlement = this.submissionSettlements.get(requestId)
+    if (settlement === undefined) return
+    settlement.placement = 'queued'
+    this.pendingSubmissions = this.pendingSubmissions.map(echo => (
+      echo.requestId === requestId ? { ...echo, placement: 'queued' } : echo
+    ))
+    if (settlement.accepted) {
+      this.refreshAcceptedSubmissions()
+      this.notifier.markDirty()
+    }
+    // The queue dock renders the Host's own row, so the echo leaves once that row is visible.
+    const inbox = this.projections.get('inbox') as InboxState | undefined
+    if ((this.projections.seqOf('inbox') ?? -1) >= seq && inbox?.['next-turn'].some(row =>
+      row.source.kind === 'user' && 'rpcId' in row.source && row.source.rpcId === requestId)) {
+      this.scheduleObservedRetirement(requestId, attachments)
     }
   }
 
@@ -982,7 +1075,7 @@ export class Session implements SessionFace {
     if (inbox === undefined) return
     const seq = this.projections.seqOf('inbox')
     for (const target of ['next-turn', 'next-step'] as const) {
-      if (seq !== undefined) this.observeSubmissionInsertions(target, inbox[target], 0, seq)
+      if (seq !== undefined) this.observeSubmissionInsertions(target, inbox[target], 0, seq, 'projection')
       for (const message of inbox[target]) this.observeSubmissionMessage(message, false)
     }
     for (const requestId of this.submissionSettlements.keys()) this.retireAdmittedSubmission(requestId)
@@ -1083,6 +1176,24 @@ export class Session implements SessionFace {
 function scheduleFrame(fn: () => void): void {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { fn() })
   else setTimeout(fn, 0)
+}
+
+/**
+ * Whether one event belongs to a running turn.
+ *
+ * The loop appends turn events between `turn/start` and `turn/end`, and they
+ * name the turn they belong to. The events that carry no turn number still
+ * occur inside a turn only, so the client reads them by name.
+ */
+function isTurnScoped(event: SessionEventLike): boolean {
+  switch (event.type) {
+    case 'user/message':
+    case 'request/header':
+    case 'request/context':
+      return true
+    default:
+      return 'turn' in event.data && typeof event.data.turn === 'number'
+  }
 }
 
 /** Attachment references in one structurally-read content block list, in block order. */

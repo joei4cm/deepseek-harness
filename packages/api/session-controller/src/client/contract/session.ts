@@ -77,9 +77,11 @@ export interface ISession {
    * when {@link prompt} reports the receipt or an Inbox row carrying the
    * request id arrives, whichever comes first. The Chat echoes persist until
    * durable admission; transcript identities also wait for the Inbox claim
-   * watermark so stale queue rows stay suppressed. Queued echoes retire on
-   * queue acceptance. Identified failures retire submissions that have not
-   * already reached durable admission.
+   * watermark so stale queue rows stay suppressed. The placement follows the
+   * running state, the durable turn state, and the delivery mode, and a durable
+   * next-turn insertion can move a waiting transcript echo to the queue. Queued
+   * echoes retire on queue acceptance. Identified failures retire submissions
+   * that have not already reached durable admission.
    * @param input - echo content and the optional settlement callback.
    * @returns the minted identity for {@link prompt} plus the pre-prompt abandon path.
    */
