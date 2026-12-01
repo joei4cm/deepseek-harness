@@ -380,4 +380,11 @@ describe('macOS process inspector', () => {
     expect(createProcessInspector('win32', 'x64', fake.internals)).toBeInstanceOf(WindowsProcessInspector)
     expect(() => createProcessInspector('freebsd', 'x64', fake.internals)).toThrow('unsupported on platform freebsd')
   })
+
+  it('uses the Linux process inspector on Android', () => {
+    const fake = fakeInternals()
+    fake.dirs.set('/proc', ['10'])
+    fake.files.set('/proc/10/stat', stat(10, 10, 10, 42, '500'))
+    expect(createProcessInspector('android', 'arm64', fake.internals).foregroundPgid(10)).toBe(42)
+  })
 })
