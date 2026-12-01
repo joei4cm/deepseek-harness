@@ -1,0 +1,9 @@
+# Discussion #14648 reply draft
+
+## English
+
+Confirmed on current master: `checkVersions` let a rejected `listVersions` request escape — the card stayed in `checking`, the `void` call sites produced an unhandled rejection (reproduced in a test: vitest reports `Unhandled Rejection: Error: socket closed` from the store), and a `refresh()` awaiting `checkAllVersions` fell into the shared catch that marks the whole store `error`. The fix catches the rejection inside `checkVersions` and settles the card `done` with a `refused`/`unknown` list carrying the error message — the same shape a refused answer already produces — so every caller sees settlement and a failed package can be retried immediately. One part of the suggestion was not adopted: making `refresh()` not await the version checks. Current master deliberately keeps manual-refresh feedback until the coalesced reads and the registry packages' version checks settle (`refreshProgress` reports the `checking` phase), so the pending state is designed progress rather than a stuck state; the defect was the rejection path, which this fixes. [Discussion #14648](https://github.com/deepseek-ai/deepseek-harness/discussions/14648)
+
+## 中文
+
+已在当前 master 上确认：`checkVersions` 会让 `listVersions` 请求的拒绝逃逸——卡片永远停在 `checking`，`void` 调用点产生 unhandled rejection（已在测试中复现：vitest 报告来自 store 的 `Unhandled Rejection: Error: socket closed`），`refresh()` 等待 `checkAllVersions` 时还会落入共享 catch 把整个 store 标成 `error`。修复在 `checkVersions` 内捕获拒绝，按 `done` + `refused`/`unknown` 落定卡片（`reason` 带错误消息），与 refused 应答的既有映射同形；所有调用方都能看到落定，失败的包可立即重试。建议中有一部分未采纳：让 `refresh()` 不再等待版本检查。当前 master 有意让手动刷新反馈持续到合并读取与 registry 包的版本检查全部落定（`refreshProgress` 会报告 `checking` 阶段），pending 是设计中的进度而非卡死；缺陷在拒绝路径，本次修复覆盖。[Discussion #14648](https://github.com/deepseek-ai/deepseek-harness/discussions/14648)

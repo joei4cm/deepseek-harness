@@ -114,3 +114,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `104-subagent-section-tie-order.md` | `fix/subagent-section-tie-order` | upstream `master` `841f76d3c5` | `#14624` |
 | `105-markdown-line-navigation.md` | `fix/markdown-line-navigation` | upstream `master` `841f76d3c5` | `#14646` |
 | `106-scope-tag-symbol-for.md` | `fix/scope-tag-symbol-for` | upstream `master` `841f76d3c5` | `#14654` |
+| `107-plugin-manager-version-check-rejection.md` | `fix/plugin-manager-version-check-rejection` | upstream `master` `841f76d3c5` | `#14648` |
