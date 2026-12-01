@@ -14,8 +14,13 @@ export type { ScopeLayer } from './store.ts'
 /** An opaque, identity-compared scope key. */
 export type ScopeKey = object
 
-/** Context tag written by {@link createScope}. */
-const kScope = Symbol('dsh.scope')
+/**
+ * Context tag written by {@link createScope}. The global symbol registry
+ * keeps the tag readable when a deployment loads a second copy of this
+ * package — a profile's plugin set can materialize its own — where a
+ * module-local `Symbol()` would hide the tag from {@link scopeOf}.
+ */
+const kScope = Symbol.for('dsh.scope')
 
 declare const ScopedBrand: unique symbol
 

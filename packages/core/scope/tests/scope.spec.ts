@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { bindScopeParent, carrierKeyOf, createScope, isScopeCarrier, scopeChainOf, scopeOf, scopeParentOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { Scope, Scoped } from '@deepseek-ai/dsh-scope'
@@ -36,6 +36,22 @@ describe('createScope', () => {
 
     await inner.dispose()
     await outer.dispose()
+  })
+
+  it('shares its scope tag with a second copy of the module', async () => {
+    // A profile's plugin set can materialize its own copy of this package;
+    // the registry-shared tag keeps scopeOf readable across the copies.
+    const first = await import('@deepseek-ai/dsh-scope')
+    vi.resetModules()
+    const second = await import('@deepseek-ai/dsh-scope')
+    expect(second).not.toBe(first)
+
+    const ctx = new Context()
+    const key = { name: 'duplicated' }
+    const scope = first.createScope(ctx, key)
+    expect(second.scopeOf(scope.ctx)).toBe(key)
+    expect(second.scopeOf(scope.ctx.extend({}))).toBe(key)
+    await scope.dispose()
   })
 
   it('is usable synchronously before the backing fiber activates', async () => {
