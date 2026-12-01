@@ -63,6 +63,23 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons b
   }
 })
 
+it('builds the Windows Computer Use helper before the workspace is packed', async () => {
+  const { run, stages } = supervisor()
+  await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run)
+  const helper = '--dir packages/experimental/cua-windows run build:native:x64'
+  expect(stages).toContain(helper)
+  expect(stages.indexOf(helper)).toBeLessThan(stages.findIndex(stage => stage.startsWith('run release:pack')))
+  expect(stages.indexOf(helper)).toBeLessThan(stages.findIndex(stage => stage.startsWith('run prepare:runtime')))
+  const helperCall = run.run.mock.calls.find(([stage]) => stage === helper)!
+  expect(helperCall[3].env).not.toHaveProperty('DSH_DESKTOP_WINDOWS_TOKEN_PIN')
+})
+
+it.each(['mac-arm64', 'mac-x64'] as const)('does not build the Windows Computer Use helper for %s', async (target) => {
+  const { run, stages } = supervisor()
+  await packageTarget(parseDesktopPackageInvocation([target], 'darwin', 'arm64'), environment, run)
+  expect(stages.some(stage => stage.includes('cua-windows'))).toBe(false)
+})
+
 it.each(['pack', 'runtime'] as const)('overlaps Windows preparation and waits for both before signing when %s finishes first', async (first) => {
   const { run, stages } = supervisor()
   const pack = Promise.withResolvers<undefined>()
@@ -201,7 +218,8 @@ it('initializes shared storage only after acquiring the preflight stage lock', a
   await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run)
 })
 
-it.each(['preflight:windows-signing', 'run build:official', 'run build:native --arch x64', 'run sign:primary-runtime', 'run prepare:dsh --defer-runtime-smoke', 'run sign:primary-runtime --dsh',
+it.each(['preflight:windows-signing', 'run build:official', 'run build:native --arch x64',
+  '--dir packages/experimental/cua-windows run build:native:x64', 'run sign:primary-runtime', 'run prepare:dsh --defer-runtime-smoke', 'run sign:primary-runtime --dsh',
   'exec tsx scripts/smoke-packaged-runtime.ts',
   'exec electron-builder --config electron-builder.config.mjs --win --x64 --publish never'])
 ('never continues or records a release after %s fails', async (failure) => {

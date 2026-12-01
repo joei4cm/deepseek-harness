@@ -79,6 +79,28 @@ async function probeWindowsInstallerToolchain(environment: NodeJS.ProcessEnv): P
 }
 
 /**
+ * Report why the installed .NET SDKs cannot build the Windows Computer Use helper.
+ * @param sdks - Installed SDK versions, as `dotnet --list-sdks` prints them.
+ * @returns The failure detail, or undefined when a .NET 10 SDK is installed.
+ */
+export function missingDotnetSdk(sdks: readonly string[]): string | undefined {
+  if (sdks.some(sdk => sdk.startsWith('10.'))) return undefined
+  return `the .NET 10 SDK must be installed to build the Windows Computer Use helper; found ${sdks.length === 0 ? 'no SDK' : sdks.join(', ')}`
+}
+
+async function probeDotnetSdk(): Promise<string | undefined> {
+  // The Windows Computer Use helper is a .NET publish, so a Windows packaging run needs the SDK that builds it.
+  try {
+    const listed = await run('dotnet', ['--list-sdks'], { windowsHide: true, timeout: 30_000 })
+    const sdks = listed.stdout.split(/\r?\n/u).map(line => line.trim()).filter(line => line !== '')
+    return missingDotnetSdk(sdks)
+  }
+  catch (error) {
+    return `the .NET 10 SDK must be available on PATH: ${error instanceof Error ? error.message : String(error)}`
+  }
+}
+
+/**
  * Probe every external tool one packaging run needs.
  * @param platform - Target platform; a Windows target already requires a Windows build host.
  * @param environment - Packaging environment used to locate Windows tooling.
@@ -91,7 +113,11 @@ export async function probeDesktopToolchain(
   const failures: DesktopToolchainProbeFailure[] = []
   const tar = await probeTar()
   if (tar !== undefined) failures.push({ tool: 'tar', detail: tar })
-  if (platform === 'win32') failures.push(...await probeWindowsInstallerToolchain(environment))
+  if (platform === 'win32') {
+    failures.push(...await probeWindowsInstallerToolchain(environment))
+    const dotnet = await probeDotnetSdk()
+    if (dotnet !== undefined) failures.push({ tool: 'dotnet', detail: dotnet })
+  }
   return failures
 }
 

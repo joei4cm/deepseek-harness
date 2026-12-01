@@ -120,6 +120,14 @@ it('retains failure diagnostics and uploads only the selected successful install
   expect(archival[0]!.with).toMatchObject({ path: '${{ steps.archive.outputs.path }}', 'if-no-files-found': 'error', archive: false, overwrite: true, name: '${{ env.DESKTOP_ARCHIVE_NAME }}' })
 })
 
+it('installs the .NET SDK that builds the Windows Computer Use helper before packaging', () => {
+  const dotnet = job.steps.find(step => step.uses?.startsWith('actions/setup-dotnet@'))!
+  expect(dotnet.with).toMatchObject({ 'dotnet-version': '10.0.x' })
+  const packaging = job.steps.findIndex(step => step.run?.includes('package:desktop:win:x64'))
+  expect(job.steps.indexOf(dotnet)).toBeLessThan(packaging)
+  expect(job.steps.indexOf(dotnet)).toBeLessThan(job.steps.findIndex(step => step.name === 'Install locked dependencies'))
+})
+
 it('normalizes priority in the dependency and packaging shells before launching their children', () => {
   const command = '& "$env:PACKAGE_CI_HELPERS/windows-packaging-priority.ps1" -BestEffort'
   expect(job.steps.find(entry => entry.name === 'Validate selected source and adapter support')!.run)

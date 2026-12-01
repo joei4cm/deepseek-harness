@@ -296,6 +296,33 @@ it.each([false, true])('keeps the complete Office engine outside ASAR with exter
   }
 })
 
+it.each([false, true])('keeps the complete Windows Computer Use helper payload outside ASAR with external source=%s', async (external) => {
+  const input = await fixture(external)
+  const helper = join('node_modules', '@deepseek-ai', 'dsh-cua-windows', 'native', 'bin', 'win-x64')
+  const pe = Buffer.alloc(128)
+  pe.writeUInt16LE(0x5a4d, 0)
+  pe.writeUInt32LE(64, 0x3c)
+  pe.writeUInt32LE(0x4550, 64)
+  const files = ['dsh-cua-windows.exe', 'dsh-cua-windows.dll', 'dsh-cua-windows.deps.json', 'dsh-cua-windows.runtimeconfig.json']
+  for (const file of files) {
+    const path = join(input.source, helper, file)
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, file.endsWith('.exe') || file.endsWith('.dll') ? pe : '{}')
+  }
+  const config = unsignedWindowsConfig('com.example.cua', input.source)
+  input.config.asarUnpack = [...config.asarUnpack]
+  await config.beforePack(input.context)
+  await packageFixture(input)
+  await config.afterPack(input.context)
+  const archive = await readAsar(join(input.resources, 'app.asar'))
+  for (const file of files) {
+    const path = join('dsh', helper, file)
+    expect(archive.getFile(path, false).unpacked).toBe(true)
+    const expected = file.endsWith('.exe') || file.endsWith('.dll') ? pe : Buffer.from('{}')
+    expect(await readFile(join(input.resources, 'app.asar.unpacked', path))).toEqual(expected)
+  }
+})
+
 async function seal(input: Awaited<ReturnType<typeof fixture>>): Promise<DesktopRuntimeDescriptor> {
   const descriptor: DesktopRuntimeDescriptor = {
     schemaVersion: 1,
