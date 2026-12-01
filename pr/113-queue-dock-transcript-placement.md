@@ -29,7 +29,19 @@ Refs #14664
 
 - 本 PR 只改客户端的位置判定。QueueDock 的过滤规则未变：回显位置一旦正确，Host 的队列行照常渲染；报告者建议的「总是渲染队列行」写法未采纳，因为它会让空闲会话的首条提示词在 Chat 与队列条中短暂重复。
 - 本 PR 不改动 Host 侧的入队与领取语义，也不新增投影或 Wire 字段。
-- 未附演示 GIF：尚未完成真实服务与真实模型轮次的录制，也未完成实际页面检查与设计或产品评审，因此不能把本变更标为 ready。
+- 演示 GIF 已附（见下）。实际页面的设计或产品评审与 CI 仍未完成，因此不能把本变更标为 ready。
+
+**Demonstration GIF**:
+
+![轮次运行期间发送的提示词出现在队列条中，并可编辑](/home/michael/codes/deepseek-harness/.playwright-mcp/queue-dock-14664/demo.gif)
+
+- 演示的提交：`7a8b9a3d62`（分支 `fix/queue-dock-transcript-placement`，fork `joei4cm/deepseek-harness`）。
+- 提供画面的树与来源：该提交自身的构建产物（`pnpm run build`），由本机 `pnpm dsh --profile web` 启动，Host 与 Web 客户端都来自这一棵树。
+- 模式标志与浏览器状态例外：`web` profile 叠加仓库自带的 `apps/web/tests/pin-browse-picker.overlay.yml`；使用一次性的 `DSH_HOME` 与 `DSH_AGENTS_HOME`；凭据通过应用正常的凭据路径读取操作者自己的凭据文件；首次进入的预览提示被关闭；浏览器为无头 Chromium 的全新上下文。
+- 真实模型轮次：是。轮次由 `DeepSeek-V4.1-Flash` 用真实凭据完成，包含真实的工具调用。
+- 编码：源视频 14.32 秒，截取 3.0–14.3 秒，1 倍速，末尾定格 2 秒，10 fps，1200 像素宽，128 色；产物 2.1 MB。
+- 这段录制证明什么：轮次运行期间发送的提示词出现在输入框上方的队列条中，可以打开行内编辑器编辑、取消编辑，并在整段等待期间保持可见。
+- 这段录制不证明什么：本次录制中客户端及时收到了运行状态，因此没有复现 #14664 报告的「客户端以为空闲」竞态；该竞态由客户端定向测试覆盖，录制只展示修复后的可见结果。
 
 ## Testing
 
@@ -55,10 +67,13 @@ Refs #14664
 - `pnpm run test:docs`：21 项文档门禁通过；`pnpm run doc-sync`：43 项文档门禁通过。
 - `pnpm run lint` 与 `git diff --check` 通过；推送时的 pre-push 增量 `pnpm run typecheck` 通过。
 - 覆盖率未作为证据：`packages/api/session-controller/src/client/sessions/session.ts` 在仓库的 Vitest 配置中被列为覆盖率豁免文件，定向覆盖率运行报告为 0/0，不能据此声称覆盖率达标。
+- 真实应用录制（演示 GIF 见「Changes」）：从提交 `7a8b9a3d62` 的构建启动 `web` 服务，用操作者自己的凭据跑通一次真实模型轮次；轮次运行期间发送的提示词出现在队列条中，可打开行内编辑器编辑、取消编辑，并在整段等待期间保持可见。
 
 <details><summary>Proof</summary>
 
 本地 Vitest 汇总分别为 `Test Files  1 passed (1), Tests  47 passed (47)`、`Test Files  52 passed (52), Tests  1179 passed (1179)` 与 `Test Files  854 passed (854), Tests  15144 passed | 2 skipped (15146)`；文档门禁为 `21 passed, 0 failed`。全仓 lint 与 whitespace 检查退出码均为 0。
+
+GIF 编码器汇总：`{"bytes": 2121124, "durationSeconds": 13.3, "encodedFrames": 133, "startSeconds": 3.0, "endSeconds": 14.3, "speed": 1.0, "finalHoldSeconds": 2.0, "fps": 10, "width": 1200, "height": 750}`，源视频时长 14.32 秒。
 
 </details>
 
