@@ -57,6 +57,11 @@ export interface IncrementalBlocks {
   readonly tail: readonly PositionedBlock[]
   /** Bumped whenever non-append input discards the frozen prefix; callers drop caches keyed on it. */
   readonly generation: number
+  /**
+   * The 1-based source line on which the parsed slice starts. Node positions
+   * in the tail and newly frozen blocks are relative to that slice.
+   */
+  readonly firstLine: number
 }
 
 /**
@@ -83,6 +88,7 @@ interface OpenFenceState {
   readonly valuePrefix: string
   readonly end: { readonly line: number; readonly column: number; readonly offset: number }
   readonly endedWithCarriageReturn: boolean
+  readonly firstLine: number
 }
 
 /** Return the first line terminator at or after `start`, including a CRLF pair. */
@@ -176,6 +182,7 @@ function advancePoint(
 export class IncrementalMarkdownParser {
   private prevText = ''
   private tailStart = 0
+  private tailFirstLine = 1
   private frozen: PositionedBlock[] = []
   private generation = 0
   private cached: IncrementalBlocks | null = null
@@ -196,6 +203,7 @@ export class IncrementalMarkdownParser {
   private openFenceState(
     text: string,
     base: number,
+    firstLine: number,
     tail: readonly PositionedBlock[],
     frozen: readonly PositionedBlock[],
   ): OpenFenceState | null {
@@ -249,6 +257,7 @@ export class IncrementalMarkdownParser {
       valuePrefix,
       end: { line: end.line, column: end.column, offset: end.offset },
       endedWithCarriageReturn: text.endsWith('\r'),
+      firstLine,
     }
   }
 
@@ -286,6 +295,7 @@ export class IncrementalMarkdownParser {
       frozen: state.frozen,
       tail,
       generation: this.generation,
+      firstLine: state.firstLine,
     }
     this.openFence = {
       ...state,
@@ -318,6 +328,7 @@ export class IncrementalMarkdownParser {
     if (!text.startsWith(this.prevText)) {
       this.prevText = ''
       this.tailStart = 0
+      this.tailFirstLine = 1
       this.frozen = []
       this.openFence = null
       this.generation += 1
@@ -334,11 +345,12 @@ export class IncrementalMarkdownParser {
     }
     this.prevText = text
     const base = this.tailStart
+    const firstLine = this.tailFirstLine
     const blocks = this.parse(text.slice(base)).children
     let firstUnstable = Math.max(0, blocks.length - UNSTABLE_TAIL_BLOCKS)
     if (firstUnstable > 0) {
-      const cutEnd = blocks[firstUnstable - 1]?.position?.end.offset
-      if (cutEnd === undefined) {
+      const cutEnd = blocks[firstUnstable - 1]?.position?.end
+      if (cutEnd?.offset === undefined) {
         // A grammar that omits positions leaves nothing to cut at; keep the
         // whole parse in the tail rather than guessing a boundary.
         firstUnstable = 0
@@ -346,15 +358,16 @@ export class IncrementalMarkdownParser {
         for (const node of blocks.slice(0, firstUnstable)) {
           this.frozen.push({ node, key: blockKey(node, base, this.frozen.length) })
         }
-        this.tailStart = base + cutEnd
+        this.tailStart = base + cutEnd.offset
+        this.tailFirstLine = firstLine + cutEnd.line - 1
       }
     }
     const tail = blocks.slice(firstUnstable).map((node, index) => ({
       node,
       key: blockKey(node, base, index),
     }))
-    this.cached = { frozen: [...this.frozen], tail, generation: this.generation }
-    this.openFence = this.openFenceState(text, base, tail, this.cached.frozen)
+    this.cached = { frozen: [...this.frozen], tail, generation: this.generation, firstLine }
+    this.openFence = this.openFenceState(text, base, firstLine, tail, this.cached.frozen)
     return this.cached
   }
 }

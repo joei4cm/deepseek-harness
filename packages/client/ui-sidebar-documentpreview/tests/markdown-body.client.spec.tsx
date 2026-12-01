@@ -190,4 +190,32 @@ describe('MarkdownBody', () => {
     view.rerender(<MarkdownBody {...props({ kind: 'bytes', data: new TextEncoder().encode('text') })} />)
     expect(view.container.childElementCount).toBe(0)
   })
+
+  it('anchors its blocks to the file lines they cover', () => {
+    const text = ['# Body', '', 'Paragraph.', ''].join('\n')
+    const view = render(<MarkdownBody {...props(content([text], true))} />)
+    expect([...view.container.querySelectorAll('[data-markdown-line-start]')].map(element => [
+      element.getAttribute('data-markdown-line-start'),
+      element.getAttribute('data-markdown-line-end'),
+    ])).toEqual([['1', '1'], ['3', '3']])
+  })
+
+  it('anchors blocks to file lines after a later page closes the frontmatter', () => {
+    const opening = '---\nname: pdf'
+    const view = render(<MarkdownBody {...props(content([opening], false))} />)
+    expect(view.container.querySelector('[data-document-frontmatter]')).toBeNull()
+    const closing = '---\n\n# Body\n\nParagraph.'
+    for (const eof of [false, true]) {
+      view.rerender(<MarkdownBody {...props(content([opening, closing], eof))} />)
+      expect([...view.container.querySelectorAll('[data-markdown-line-start]')].map(element => [
+        element.getAttribute('data-markdown-line-start'),
+        element.getAttribute('data-markdown-line-end'),
+      ])).toEqual([['1', '3'], ['5', '5'], ['7', '7']])
+    }
+  })
+
+  it('includes the closing frontmatter delimiter at EOF in the source range', () => {
+    const view = render(<MarkdownBody {...props(content(['---\nname: pdf\n---'], true))} />)
+    expect(view.container.querySelector('[data-document-frontmatter]')?.getAttribute('data-markdown-line-end')).toBe('3')
+  })
 })

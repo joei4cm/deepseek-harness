@@ -27,6 +27,19 @@ import css from './MarkdownText.module.css'
 
 export type { MarkdownCodeLabels, MarkdownFileMentions, MarkdownLabels, MarkdownPathImages } from './render.tsx'
 
+/**
+ * Source-line anchoring for a viewer that navigates by file line. The parsed
+ * text's blocks then carry the file lines they cover.
+ */
+export interface MarkdownSourceLines {
+  /**
+   * File line of the parsed text's first line. A document whose leading
+   * frontmatter was stripped passes the line that text starts on, so the
+   * anchors name the file's own lines.
+   */
+  readonly firstLine?: number
+}
+
 /** One settled full render: parse with math, resolve references, append the footnote section. */
 function renderSettled(
   text: string,
@@ -34,6 +47,7 @@ function renderSettled(
   fileMentions: MarkdownFileMentions | undefined,
   pathImages: MarkdownPathImages | undefined,
   omitHtml: boolean,
+  firstLine: number | undefined,
 ): ReactNode[] {
   const root = parseGfmWithMath(text)
   const targets = createReferenceTargets()
@@ -47,6 +61,7 @@ function renderSettled(
     targets,
     footnoteOrder: [],
     footnoteCounts: new Map(),
+    firstSourceLine: firstLine,
   }
   const blocks = wrapBlockChildren(
     renderBlocks(root.children.map((node, index) => ({
@@ -80,8 +95,9 @@ class StreamingRenderer {
   /**
    * @param labels - Localized Markdown chrome baked into cached elements; the owner replaces the renderer when it changes.
    * @param omitHtml - Whether raw HTML renders nothing; the owner replaces the renderer when it changes.
+   * @param firstLine - File line of the text's first line; undefined anchors no lines.
    */
-  constructor(private readonly labels: MarkdownLabels, readonly omitHtml: boolean) {}
+  constructor(private readonly labels: MarkdownLabels, readonly omitHtml: boolean, readonly firstLine: number | undefined) {}
 
   /**
    * Render the current accumulated text. Idempotent per text value, so React
@@ -91,7 +107,7 @@ class StreamingRenderer {
    */
   render(text: string): ReactNode[] {
     if (text === this.lastText) return this.lastRendered
-    const { frozen, tail, generation } = this.parser.update(text)
+    const { frozen, tail, generation, firstLine } = this.parser.update(text)
     if (generation !== this.generation) {
       this.generation = generation
       this.frozenCount = 0
@@ -110,6 +126,7 @@ class StreamingRenderer {
       footnotes: new Map(this.frozenTargets.footnotes),
     }
     collectReferenceTargets(tail.map(block => block.node), frameTargets)
+    const firstSourceLine = this.firstLine === undefined ? undefined : this.firstLine + firstLine - 1
     if (newlyFrozen.length > 0) {
       const frozenContext: MarkdownRenderContext = {
         streaming: true,
@@ -120,6 +137,7 @@ class StreamingRenderer {
         targets: frameTargets,
         footnoteOrder: this.frozenFootnoteOrder,
         footnoteCounts: this.frozenFootnoteCounts,
+        firstSourceLine,
       }
       // Separator newlines are cached alongside the elements so the
       // assembled children match the settled pipeline's block wrapping.
@@ -140,6 +158,7 @@ class StreamingRenderer {
       targets: frameTargets,
       footnoteOrder: [...this.frozenFootnoteOrder],
       footnoteCounts: new Map(this.frozenFootnoteCounts),
+      firstSourceLine,
     }
     const children = [...this.frozenElements]
     for (const element of renderBlocks(tail, tailContext)) {
@@ -176,6 +195,8 @@ class StreamingRenderer {
  * HTML as nothing instead of literal text, for documents written for HTML
  * renderers, such as package READMEs. `textInteractionSource` marks the
  * existing root as a source for text selection interactions.
+ * `sourceLines` exposes file-line ranges for rendered blocks such as headings,
+ * paragraphs, list items, table rows, and code fences.
  * The provider's `openFile` enables local Markdown links in settled messages,
  * including `#L24` / `#L24-L30` fragments and `:24` / `:24-30` / `:24:5` suffixes
  * (ranges open at their first line, columns are ignored, and invalid locations
@@ -187,7 +208,7 @@ class StreamingRenderer {
  * absolute HTTP(S) images render directly.
  */
 export const MarkdownText = memo(function MarkdownText({
-  text, streaming = false, labels, fileMentions, pathImages, variant = 'body', omitHtml = false, textInteractionSource = false,
+  text, streaming = false, labels, fileMentions, pathImages, variant = 'body', omitHtml = false, textInteractionSource = false, sourceLines,
 }: {
   text: string
   streaming?: boolean
@@ -197,20 +218,23 @@ export const MarkdownText = memo(function MarkdownText({
   variant?: 'body' | 'compact'
   omitHtml?: boolean
   textInteractionSource?: boolean
+  sourceLines?: MarkdownSourceLines | undefined
 }) {
   const streamRef = useRef<StreamingRenderer | null>(null)
   const streamLabelsRef = useRef<MarkdownLabels>(labels)
+  const firstLine = sourceLines?.firstLine ?? (sourceLines === undefined ? undefined : 1)
   const children = useMemo(() => {
     if (!streaming) {
       streamRef.current = null
-      return renderSettled(text, labels, fileMentions, pathImages, omitHtml)
+      return renderSettled(text, labels, fileMentions, pathImages, omitHtml, firstLine)
     }
-    if (streamRef.current === null || streamLabelsRef.current !== labels || streamRef.current.omitHtml !== omitHtml) {
-      streamRef.current = new StreamingRenderer(labels, omitHtml)
+    if (streamRef.current === null || streamLabelsRef.current !== labels || streamRef.current.omitHtml !== omitHtml
+      || streamRef.current.firstLine !== firstLine) {
+      streamRef.current = new StreamingRenderer(labels, omitHtml, firstLine)
       streamLabelsRef.current = labels
     }
     return streamRef.current.render(text)
-  }, [text, streaming, labels, fileMentions, pathImages, omitHtml])
+  }, [text, streaming, labels, fileMentions, pathImages, omitHtml, firstLine])
   return <div className={clsx(css.markdown, variant === 'compact' && css.compact)}
     data-text-interaction-source={textInteractionSource ? '' : undefined}
     data-markdown-variant={variant === 'compact' ? variant : undefined}

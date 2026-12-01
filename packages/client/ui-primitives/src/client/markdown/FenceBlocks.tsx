@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { CodeBlock } from './CodeBlock.tsx'
 import { renderTexToReact } from './katex.tsx'
 import type { MarkdownCodeLabels } from './render.tsx'
+import type { SourceLineRange } from './source-lines.ts'
 
 /** Inputs of {@link FenceCodeBlock}. */
 export interface FenceCodeBlockProps {
@@ -16,14 +17,19 @@ export interface FenceCodeBlockProps {
   labels: MarkdownCodeLabels
   /** Unified-diff rows; omitted follows `lang` as {@link CodeBlock} does. */
   diff?: boolean | undefined
+  /**
+   * The file lines the fence covers, for a viewer that navigates by line.
+   * Omitted, the fence carries no line anchor.
+   */
+  sourceLineRange?: SourceLineRange | undefined
 }
 
 /**
  * Render one fence body as a code block.
- * @param props - fence language, body, streaming state, chrome labels, and diff choice.
+ * @param props - fence language, body, streaming state, chrome labels, diff choice, and source lines.
  * @returns the code block.
  */
-export function FenceCodeBlock({ lang, code, streaming, labels, diff }: FenceCodeBlockProps): ReactNode {
+export function FenceCodeBlock({ lang, code, streaming, labels, diff, sourceLineRange }: FenceCodeBlockProps): ReactNode {
   return (
     <CodeBlock
       // The replaced hast pipeline appended one synthetic newline that
@@ -36,6 +42,7 @@ export function FenceCodeBlock({ lang, code, streaming, labels, diff }: FenceCod
       copyLabel={labels.copyLabel}
       copiedLabel={labels.copiedLabel}
       toolbarLabels={labels.toolbarLabels}
+      sourceLineRange={sourceLineRange}
     />
   )
 }

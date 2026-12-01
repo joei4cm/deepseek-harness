@@ -12,6 +12,8 @@ import {
 } from './highlight.ts'
 import type { HighlightSpan, StreamingHighlightFrame } from './highlight.ts'
 import { useViewportHighlighting } from './useViewportHighlighting.ts'
+import type { SourceLineRange } from './source-lines.ts'
+import { sourceLineAttributes } from './source-lines.ts'
 import css from './CodeBlock.module.css'
 
 export interface CodeBlockProps {
@@ -51,6 +53,11 @@ export interface CodeBlockProps {
   toolbarLabels?: CodeToolbarLabels | undefined
   /** With toolbarLabels, use the owner's wrapping preference and omit the toolbar's local wrap action. */
   wrap?: boolean | undefined
+  /**
+   * The file lines the block covers, for a viewer that navigates by line.
+   * Omitted, the block carries no line anchor.
+   */
+  sourceLineRange?: SourceLineRange | undefined
 }
 
 /**
@@ -109,7 +116,8 @@ function renderLine(line: readonly HighlightSpan[], index: number): ReactNode {
 }
 
 export function CodeBlock({
-  code, lang, diff, streaming, className, contentRef, lineNumbers = false, showHeader = true, copyLabel, copiedLabel, toolbarLabels, wrap,
+  code, lang, diff, streaming, className, contentRef, lineNumbers = false, showHeader = true, copyLabel, copiedLabel,
+  toolbarLabels, wrap, sourceLineRange,
 }: CodeBlockProps) {
   const trimmed = code.endsWith('\n') ? code.slice(0, -1) : code
   const diffRows = useMemo(() => ((diff ?? isDiffFenceLanguage(lang)) ? parseDiffFence(trimmed) : undefined),
@@ -244,6 +252,7 @@ export function CodeBlock({
     <div ref={rootRef} className={clsx(css.block, 'md-code-block', lineNumbers && css.numbered, diffRows !== undefined && !lineNumbers && css.diffFence, toolbarLabels !== undefined && css.card, className)}
       data-line-numbers={lineNumbers || undefined}
       data-code-wrap={toolbarLabels === undefined ? undefined : wrapped}
+      {...sourceLineAttributes(sourceLineRange)}
       style={sourceLines === undefined ? undefined : {
         '--dsl-code-block-line-number-width': `${Math.max(2, String(sourceLines.length).length)}ch`,
       } as CSSProperties}>

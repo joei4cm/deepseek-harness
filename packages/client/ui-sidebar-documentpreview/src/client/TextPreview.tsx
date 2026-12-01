@@ -155,8 +155,8 @@ export function TextPreview({
   // Answer a navigation once: a line the pages do not reach yet loads the next
   // page (again, until the pages cover it or the file ends); a line they hold
   // is scrolled to and marked with a fading band. A renderer without source-line
-  // anchors answers it without moving. The store remembers the answer, so a
-  // remount restores the reader's place instead.
+  // anchors or a Markdown body without rendered blocks answers without moving.
+  // The store remembers the answer so a remount restores the reader's place.
   useEffect(() => {
     const body = scrollportRef.current
     if (current === undefined || body === null || current.revision === navigation.revision) return
@@ -170,8 +170,8 @@ export function TextPreview({
       }
       return
     }
-    const row = scrollToLine(body, line)
-    if (row === undefined && line <= loadedThrough) return
+    const row = line <= loadedThrough ? scrollToLine(body, line) : undefined
+    if (row === undefined && line <= loadedThrough && body.querySelector('[data-document-markdown]') === null) return
     if (row !== undefined) markLine(body, row, line)
     actions.navigated(tab.id, navigation.revision)
     // Recorded here as well as by the scroll event, so the store holds the

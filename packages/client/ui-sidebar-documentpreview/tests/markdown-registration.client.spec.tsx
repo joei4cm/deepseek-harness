@@ -23,7 +23,7 @@ describe('Markdown implementation registration', () => {
     let title = 'Markdown'
     const definition = markdownDefinition(() => title)
     expect(definition).toMatchObject({
-      id: MARKDOWN_BODY_ID, extensions: ['md', 'markdown'], priority: 'builtin', loading: 'text-pages', wrap: false,
+      id: MARKDOWN_BODY_ID, extensions: ['md', 'markdown'], priority: 'builtin', loading: 'text-pages', wrap: false, sourceLines: true,
     })
     expect(definition.title()).toBe('Markdown')
     title = 'Localized Markdown'

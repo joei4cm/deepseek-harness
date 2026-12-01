@@ -38,7 +38,51 @@ export function lastLineLoaded(pages: readonly LoadedPage[]): number {
 }
 
 /**
- * Reveal a plain-text or highlighted source line.
+ * The rendered block that holds one source line.
+ *
+ * A Markdown body anchors each block to the file lines it covers. The block
+ * holding the line wins over the blocks around it, and a line no block covers
+ * falls back to the block above it.
+ * @param body - scrolling document body.
+ * @param line - 1-based source line.
+ * @returns The block element, or undefined when the body anchors no blocks.
+ */
+function markdownBlockFor(body: HTMLElement, line: number): HTMLElement | undefined {
+  let holding: HTMLElement | undefined
+  let preceding: HTMLElement | undefined
+  let first: HTMLElement | undefined
+  // Anchors follow source order. A nested block follows its enclosing block.
+  for (const element of body.querySelectorAll<HTMLElement>('[data-markdown-line-start][data-markdown-line-end]')) {
+    first ??= element
+    const start = Number(element.dataset.markdownLineStart)
+    if (start > line) break
+    preceding = element
+    if (line <= Number(element.dataset.markdownLineEnd)) holding = element
+  }
+  return holding ?? preceding ?? first
+}
+
+/**
+ * One element's offset inside the scrollport that holds it.
+ *
+ * A nested block's own offset is relative to its nearest positioned ancestor,
+ * so the offsets up that chain are added to reach the scrollport.
+ * @param body - the scrollport.
+ * @param element - the element to measure.
+ * @returns the offset inside the scrollport's content.
+ */
+function offsetIn(body: HTMLElement, element: HTMLElement): number {
+  let offset = 0
+  let node: HTMLElement | null = element
+  while (node !== null && node !== body) {
+    offset += node.offsetTop
+    node = node.offsetParent as HTMLElement | null
+  }
+  return offset
+}
+
+/**
+ * Reveal a source line or its rendered Markdown block.
  * @param body - scrolling document body or code-content viewport.
  * @param line - 1-based source line to reveal.
  * @returns The revealed line element, or undefined when the current renderer does not expose that line.
@@ -47,9 +91,9 @@ export function scrollToLine(body: HTMLElement, line: number): HTMLElement | und
   const innerCode = body.hasAttribute('data-code-block-content')
   const plain = body.querySelector(`[data-textpreview-line="${line}"]`)
   const code = innerCode ? body.querySelectorAll('pre .line').item(line - 1) : null
-  const row = (plain ?? code) as HTMLElement | null
+  const row = (plain ?? code ?? markdownBlockFor(body, line) ?? null) as HTMLElement | null
   if (row === null) return undefined
-  body.scrollTop = Math.max(0, row.offsetTop)
+  body.scrollTop = Math.max(0, offsetIn(body, row))
   return row
 }
 
@@ -67,7 +111,7 @@ export function markLine(body: HTMLElement, row: HTMLElement, line: number): voi
   const mark = body.ownerDocument.createElement('div')
   mark.className = clsx(css.lineMark)
   mark.setAttribute('data-textpreview-mark', String(line))
-  mark.style.top = `${row.offsetTop}px`
+  mark.style.top = `${offsetIn(body, row)}px`
   mark.style.height = `${row.offsetHeight}px`
   mark.style.width = `${body.scrollWidth}px`
   // The first observation reports the current size; only later ones are resizes.

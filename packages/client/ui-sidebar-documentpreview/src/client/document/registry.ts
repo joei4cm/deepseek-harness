@@ -28,6 +28,8 @@ export interface DocumentPreviewDefinition {
   /**
    * Whether a `text-pages` body exposes source-line anchors for line navigation;
    * without it, a navigation to a line is answered without moving the body.
+   * A body whose blocks cover a range of lines anchors each block to the lines
+   * it holds.
    */
   readonly sourceLines?: boolean
 }

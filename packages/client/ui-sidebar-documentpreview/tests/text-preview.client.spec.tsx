@@ -19,6 +19,8 @@ import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
+import { MarkdownBody } from '../src/client/markdown/MarkdownBody.tsx'
+import { MARKDOWN_BODY_ID, markdownDefinition } from '../src/client/markdown/index.ts'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { scrollToLine } from '../src/client/text/lines.ts'
@@ -38,6 +40,9 @@ beforeAll(() => {
     get(this: HTMLElement) {
       const line = this.getAttribute('data-textpreview-line')
       if (line !== null) return (Number(line) - 1) * LINE_HEIGHT
+      // A Markdown block is laid out at the line it starts on.
+      const block = this.getAttribute('data-markdown-line-start')
+      if (block !== null) return (Number(block) - 1) * LINE_HEIGHT
       if (!this.matches('[data-code-preview] pre .line')) return 0
       const rows = this.closest('[data-code-preview]')?.querySelectorAll('pre .line') ?? []
       return Array.from(rows).indexOf(this) * LINE_HEIGHT
@@ -502,8 +507,7 @@ describe('TextPreview — navigation and view', () => {
   }
 
   /**
-   * Offer `definitions` for a Markdown file; plain text renders lines, Code renders lines unless `codeDrawsLines` is false,
-   * and every other renderer draws no source lines.
+   * Compose the builtin viewers for a Markdown file. Code can also stand in for a body still waiting to mount.
    */
   function rendererProps(
     h: ReturnType<typeof harness>,
@@ -517,6 +521,7 @@ describe('TextPreview — navigation and view', () => {
       useDocumentPreviews: selector => selector(definitions),
       renderSlot: documentSlots((_key, owner, opts) => {
         const documentOwner = owner as unknown as OwnerOf<'sidebar.right.tab.document'>
+        if (opts.entryKey === MARKDOWN_BODY_ID) return <MarkdownBody {...base} {...documentOwner} t={key => key} />
         if (opts.entryKey === 'code' && codeDrawsLines) return <CodeBody {...base} {...documentOwner} t={key => key} />
         if (opts.entryKey === PLAIN_BODY_ID) return <TextBody {...base} {...documentOwner} />
         return <div data-test-no-lines />
@@ -524,28 +529,61 @@ describe('TextPreview — navigation and view', () => {
     }
   }
 
-  /** A Markdown file that also offers Code and plain text; only the latter two expose source lines. */
+  /** A Markdown file whose blocks name the file lines they cover, as the Markdown body does. */
   function markdownProps(h: ReturnType<typeof harness>, navigation: { params?: unknown; revision: number }): TextPreviewProps {
-    const markdown: DocumentPreviewDefinition = { id: 'markdown', extensions: ['md'], title: () => 'Markdown', loading: 'text-pages', wrap: false }
-    return rendererProps(h, navigation, [markdown, CODE_DEFINITION, PLAIN_DEFINITION], true)
+    const markdown = markdownDefinition(() => 'Markdown')
+    return rendererProps(h, navigation, [markdown, { ...CODE_DEFINITION, priority: 'builtin' }, PLAIN_DEFINITION], true)
   }
 
   it.each([['Code', 'code'], ['Plain text', PLAIN_BODY_ID]])(
-    'answers a line navigation in Markdown without moving, and switching to %s does not jump later',
+    'switches from Markdown to %s without replaying the line navigation',
     async (_name, rendererId) => {
       PendingIntersectionObserver.instances = []
       vi.stubGlobal('IntersectionObserver', PendingIntersectionObserver)
-      const h = harness({ 1: page(1, ['a', 'b', 'c'], true) })
+      const h = harness({ 1: page(1, ['# Start', '', '# Target'], true) })
       const view = render(<TextPreview {...markdownProps(h, { params: { line: 3 }, revision: 1 })} />)
       await settle()
-      expect(body(view.container).scrollTop).toBe(0)
+      expect(body(view.container).scrollTop).toBe(2 * LINE_HEIGHT)
+      fireEvent.animationEnd(marks(view.container)[0]!)
+      fireEvent.scroll(body(view.container), { target: { scrollTop: 70 } })
       expect(h.instance.getSnapshot().byTab[TAB_ID]?.revision).toBe(1)
       act(() => { h.instance.actions.selected(TAB_ID, rendererId) })
       await settle()
-      expect(scrollport(view.container).scrollTop).toBe(0)
+      expect(scrollport(view.container).scrollTop).toBe(70)
       expect(marks(view.container)).toEqual([])
     },
   )
+
+  it('lands on the Markdown block that holds the navigated line', async () => {
+    const h = harness({ 1: page(1, ['# Notes', '', 'Paragraph.', ''], false), 5: page(5, ['- one', '- two'], true) })
+    const view = render(<TextPreview {...markdownProps(h, { params: { line: 6 }, revision: 1 })} />)
+    await settle()
+    expect(h.read).toHaveBeenLastCalledWith(SESSION, PATH, 5, h.controller.signal)
+    expect(body(view.container).scrollTop).toBe(5 * LINE_HEIGHT)
+    const [mark] = marks(view.container)
+    expect(mark?.parentElement).toBe(body(view.container))
+    expect(mark?.dataset.textpreviewMark).toBe('6')
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.revision).toBe(1)
+  })
+
+  it.each([[1, 2], [5, 4]])('lands near an unrendered Markdown line %i', async (line, landing) => {
+    const h = harness({ 1: page(1, ['', '# Notes', '', 'Paragraph.', '', '# End'], true) })
+    const view = render(<TextPreview {...markdownProps(h, { params: { line }, revision: 1 })} />)
+    await settle()
+    expect(body(view.container).scrollTop).toBe((landing - 1) * LINE_HEIGHT)
+    const [mark] = marks(view.container)
+    expect(mark?.dataset.textpreviewMark).toBe(String(line))
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.revision).toBe(1)
+  })
+
+  it.each([['', 1], ['# Notes', 2]])('answers an unavailable Markdown target in %j', async (text, line) => {
+    const h = harness({ 1: page(1, [text], true) })
+    const view = render(<TextPreview {...markdownProps(h, { params: { line }, revision: 1 })} />)
+    await settle()
+    expect(body(view.container).scrollTop).toBe(0)
+    expect(marks(view.container)).toEqual([])
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.revision).toBe(1)
+  })
 
   it('restores the reading position of a Markdown tab opened at a line, on a remount and after a reload', async () => {
     const h = harness({ 1: page(1, ['a', 'b', 'c'], true) })

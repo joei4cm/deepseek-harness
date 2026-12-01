@@ -267,6 +267,34 @@ describe('web e2e: Markdown file links', () => {
     expect(tripwire.warnings).toEqual([])
   })
 
+  it('scrolls a Markdown preview to a heading past the first page from a file link', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-markdown-line-navigation'))
+    const lines = Array.from({ length: 150 }, (_, index) => index % 2 === 0 ? `# Section ${index + 1}` : '')
+    lines.splice(0, 4, '---', 'title: Guide', '---', '')
+    await writeFile(join(scaffold.workspaceCwd, 'guide.md'), lines.join('\n'))
+    const seed = movedDirectoryFixture('Markdown line navigation', [{ reply: 'See [Section 111](./guide.md#L111).' }])
+    const id = await seedSession(scaffold, seed, 'markdown-line-navigation')
+    await page.reload({ waitUntil: 'load' })
+    const workspace = page.getByRole('treeitem').first()
+    await workspace.waitFor()
+    if (await workspace.getAttribute('aria-expanded') !== 'true') await workspace.click()
+    await page.locator(`[data-row-key="session:${id}"]`).click()
+    await page.getByRole('button', { name: 'Section 111', exact: true }).click()
+
+    const preview = page.locator('[data-rightbar-col] [data-textpreview-body]')
+    const heading = preview.getByRole('heading', { name: 'Section 111', exact: true })
+    await expect.poll(() => heading.evaluate((node) => {
+      const body = node.closest('[data-textpreview-body]')
+      if (body === null || body.scrollTop === 0) return false
+      const viewport = body.getBoundingClientRect()
+      const target = node.getBoundingClientRect()
+      return target.bottom > viewport.top && target.top < viewport.bottom
+    })).toBe(true)
+    const artifacts = fileURLToPath(new URL('../../../.artifacts', import.meta.url))
+    await mkdir(artifacts, { recursive: true })
+    await page.screenshot({ path: join(artifacts, 'markdown-line-navigation.png') })
+  })
+
   it('opens parent-path prose and read-card links while retaining each address across reload', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-parent-file-links'))
     // Return through the parent into this owned temp root; no shared parent file is created.

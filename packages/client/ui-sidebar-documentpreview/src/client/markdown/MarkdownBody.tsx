@@ -28,6 +28,8 @@ export type MarkdownBodyProps = DocumentPreviewProps & PropsLocale<'documentMark
  * Render one accumulated document; EOF completes the primitive's full parse.
  * A leading YAML frontmatter block renders as a field list instead of Markdown; its
  * verbatim source stands in while the field-list chunk loads or when it fails.
+ * The rendered blocks carry the file lines they cover, so a navigation to a line
+ * lands on the block holding that line.
  * @param props - owner-loaded contents and localized primitive labels.
  * @returns Markdown content, or nothing for a non-text delivery.
  */
@@ -47,24 +49,27 @@ export function MarkdownBody({ content, resourceAddress, useResource, t }: Markd
   }), [copyLabel, copiedLabel, footnotes, codeLabel, wrapLabel, unwrapLabel])
   const text = content.kind === 'text' ? content.text : ''
   const split = useMemo(() => splitFrontmatter(text), [text])
+  // The blocks name the file's own lines, so a stripped frontmatter shifts the
+  // body's first line by the lines that block occupied.
+  const sourceLines = useMemo(() => ({ firstLine: (split?.lines ?? 0) + 1 }), [split?.lines])
   if (content.kind !== 'text') return null
   return (
     <div className={css.document} data-document-markdown>
-      {split === undefined ? null : <FrontmatterBox source={split.source} />}
-      <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} pathImages={pathImages} />
+      {split === undefined ? null : <FrontmatterBox source={split.source} lines={split.lines} />}
+      <MarkdownText text={split?.body ?? text} streaming={!content.eof} labels={labels} pathImages={pathImages} sourceLines={sourceLines} />
     </div>
   )
 }
 
 /**
  * Frame one frontmatter block and choose its field list or verbatim source.
- * @param props - YAML between the frontmatter delimiters.
+ * @param props - YAML and its source line count, including the delimiters.
  * @returns the metadata box; it collapses when the document has no content.
  */
-function FrontmatterBox({ source }: { source: string }): ReactNode {
+function FrontmatterBox({ source, lines }: { source: string; lines: number }): ReactNode {
   const verbatim = <pre className={css.frontmatterSource}>{source}</pre>
   return (
-    <div className={css.frontmatter} data-document-frontmatter>
+    <div className={css.frontmatter} data-document-frontmatter data-markdown-line-start={1} data-markdown-line-end={lines}>
       <Suspense fallback={verbatim}><FrontmatterFields source={source} fallback={verbatim} /></Suspense>
     </div>
   )

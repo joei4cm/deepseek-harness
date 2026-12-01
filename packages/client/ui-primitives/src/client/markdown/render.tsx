@@ -34,6 +34,8 @@ import { DraggableImage } from '../DraggableImage.tsx'
 import { ImageLightbox } from '../ImageLightbox.tsx'
 import { ImagePreview } from '../ImagePreview.tsx'
 import type { PositionedBlock } from './incremental.ts'
+import type { SourceLineRange } from './source-lines.ts'
+import { sourceLineAttributes } from './source-lines.ts'
 import css from './MarkdownText.module.css'
 
 /** Copy-button labels forwarded to fence CodeBlocks (this package is cordis-free, so copy arrives via props). */
@@ -243,6 +245,15 @@ export interface MarkdownRenderContext {
   readonly footnoteOrder: string[]
   /** References rendered per identifier; drives the section's back-reference count. */
   readonly footnoteCounts: Map<string, number>
+  /** File line at the start of the parse slice, when the owner requests source anchors. */
+  readonly firstSourceLine?: number | undefined
+}
+
+function blockSourceLines(node: Md.RootContent, context: MarkdownRenderContext): SourceLineRange | undefined {
+  const first = context.firstSourceLine
+  const position = node.position
+  if (first === undefined || position === undefined) return undefined
+  return { start: first + position.start.line - 1, end: first + position.end.line - 1 }
 }
 
 /**
@@ -317,12 +328,12 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
     case 'text':
       return node.value
     case 'paragraph':
-      return <p key={key}>{renderChildren(node.children, context)}</p>
+      return <p key={key} {...sourceLineAttributes(blockSourceLines(node, context))}>{renderChildren(node.children, context)}</p>
     case 'heading':
-      return createElement(`h${node.depth}`, { key }, ...renderChildren(node.children, context))
+      return createElement(`h${node.depth}`, { key, ...sourceLineAttributes(blockSourceLines(node, context)) }, ...renderChildren(node.children, context))
     case 'blockquote':
       return (
-        <blockquote key={key}>
+        <blockquote key={key} {...sourceLineAttributes(blockSourceLines(node, context))}>
           {wrapBlockChildren(
             renderChildren(node.children, { ...context, inBlockquote: true }).filter(child => child !== null),
             true,
@@ -330,7 +341,7 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
         </blockquote>
       )
     case 'thematicBreak':
-      return <hr key={key} />
+      return <hr key={key} {...sourceLineAttributes(blockSourceLines(node, context))} />
     case 'break':
       // The replaced pipeline emitted a newline text node after each <br>.
       return <Fragment key={key}><br />{'\n'}</Fragment>
@@ -420,7 +431,7 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
   if (node.value === '') {
     // Parity: the replaced pipeline kept the stock <pre> for an empty fence.
     return (
-      <pre key={key}>
+      <pre key={key} {...sourceLineAttributes(blockSourceLines(node, context))}>
         <code className={language === undefined ? undefined : `language-${language}`} />
       </pre>
     )
@@ -433,11 +444,13 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
   // chunk. A fence whose info string is still mid-chunk has no content yet and
   // took the empty-fence arm above, so `lang` here is final.
   if (lang === undefined) {
-    return <FenceCodeBlock key={key} code={node.value} streaming={context.streaming} labels={context.labels.code} />
+    return <FenceCodeBlock key={key} code={node.value} streaming={context.streaming} labels={context.labels.code}
+      sourceLineRange={blockSourceLines(node, context)} />
   }
   return (
     <MarkdownFenceSeat
       key={key} lang={lang} meta={node.meta ?? undefined} code={node.value} streaming={context.streaming} labels={context.labels.code}
+      sourceLineRange={blockSourceLines(node, context)}
     />
   )
 }
@@ -448,12 +461,13 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
  * delegate in this Component rather than in the render pass lets cached
  * streaming elements follow a provider change.
  */
-function MarkdownFenceSeat({ lang, meta, code, streaming, labels }: {
+function MarkdownFenceSeat({ lang, meta, code, streaming, labels, sourceLineRange }: {
   readonly lang: string
   readonly meta: string | undefined
   readonly code: string
   readonly streaming: boolean
   readonly labels: MarkdownCodeLabels
+  readonly sourceLineRange: SourceLineRange | undefined
 }): ReactNode {
   const { renderCode } = useMarkdownDelegate()
   if (renderCode !== undefined) {
@@ -462,7 +476,7 @@ function MarkdownFenceSeat({ lang, meta, code, streaming, labels }: {
   }
   // ```math fences render as display TeX once settled; while streaming they stay literal.
   if (!streaming && lang === 'math') return <FenceMathBlock code={code} />
-  return <FenceCodeBlock lang={lang} code={code} streaming={streaming} labels={labels} />
+  return <FenceCodeBlock lang={lang} code={code} streaming={streaming} labels={labels} sourceLineRange={sourceLineRange} />
 }
 
 /** A list is loose when it or any of its items is spread; every item then keeps its paragraphs. */
@@ -483,7 +497,7 @@ function renderList(node: Md.List, key: Key, context: MarkdownRenderContext): Re
   }
   return createElement(
     node.ordered === true ? 'ol' : 'ul',
-    { key, ...properties },
+    { key, ...properties, ...sourceLineAttributes(blockSourceLines(node, context)) },
     ...node.children.map((item, index) => renderListItem(item, loose, index, context)),
   )
 }
@@ -520,7 +534,7 @@ function renderListItem(
   const tail = entries[entries.length - 1]
   if (tail !== undefined && (loose || !('paragraph' in tail))) parts.push('\n')
   return (
-    <li key={key} className={task ? 'task-list-item' : undefined}>
+    <li key={key} className={task ? 'task-list-item' : undefined} {...sourceLineAttributes(blockSourceLines(item, context))}>
       {parts}
     </li>
   )
@@ -545,6 +559,7 @@ function renderTable(node: Md.Table, key: Key, context: MarkdownRenderContext): 
       key={key}
       className={clsx(css.tableScroll, wide ? 'md-table-wide' : css.tableFill)}
       tabIndex={wide ? 0 : undefined}
+      {...sourceLineAttributes(blockSourceLines(node, context))}
     >
       <table>
         {headRow !== undefined && <thead>{renderTableRow(headRow, 'th', align, 0, context)}</thead>}
@@ -580,7 +595,7 @@ function renderTableRow(
       ...(cell === undefined ? [] : renderChildren(cell.children, context)),
     ))
   }
-  return <tr key={key}>{cells}</tr>
+  return <tr key={key} {...sourceLineAttributes(blockSourceLines(row, context))}>{cells}</tr>
 }
 
 /**
@@ -803,7 +818,7 @@ export function renderFootnoteSection(context: MarkdownRenderContext): ReactNode
       backrefs.push('↩')
       if (reference > 1) backrefs.push(<sup key={`re-${reference}`}>{String(reference)}</sup>)
     }
-    const entries = renderBlockEntries(definition.children, context)
+    const entries = renderBlockEntries(definition.children, { ...context, firstSourceLine: undefined })
     const tail = entries[entries.length - 1]
     const body: ReactNode[] = entries.map((entry, index) => (
       'paragraph' in entry
