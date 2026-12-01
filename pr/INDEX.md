@@ -112,3 +112,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `102-session-projection-frame-skip.md` | `fix/session-projection-frame-skip` | upstream `master` `841f76d3c5` | `#14528`, `#14344` |
 | `103-acp-model-catalog-refresh.md` | `fix/acp-model-catalog-refresh` | upstream `master` `841f76d3c5` | `#14600` |
 | `104-subagent-section-tie-order.md` | `fix/subagent-section-tie-order` | upstream `master` `841f76d3c5` | `#14624` |
+| `105-markdown-line-navigation.md` | `fix/markdown-line-navigation` | upstream `master` `841f76d3c5` | `#14646` |
