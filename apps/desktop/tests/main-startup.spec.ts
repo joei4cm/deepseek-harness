@@ -118,6 +118,11 @@ const harness = await vi.hoisted(async () => {
     readonly restore = vi.fn()
     readonly setSize = vi.fn()
     readonly getBounds = vi.fn(() => ({ x: 0, y: 0, width: 800, height: 700 }))
+    readonly getNormalBounds = vi.fn(() => ({ x: 0, y: 0, width: 800, height: 700 }))
+    maximized = false
+    isMaximized() { return this.maximized }
+    readonly maximize = vi.fn(() => { this.maximized = true; this.emit('maximize') })
+    readonly unmaximize = vi.fn(() => { this.maximized = false; this.emit('unmaximize') })
     readonly setMinimumSize = vi.fn()
     readonly setTitleBarOverlay = vi.fn()
     readonly setVibrancy = vi.fn()
@@ -230,9 +235,10 @@ const harness = await vi.hoisted(async () => {
   }
   const backgroundNotice = { close: vi.fn((hide: () => void) => { hide() }), dispose: vi.fn(), markerPath: undefined as string | undefined }
   const shellDialog = { isOpen: false, focus: vi.fn() }
+  const screen = { getDisplayMatching: vi.fn(() => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } })) }
   return {
     failWindow(error: Error) { windowFailure = error },
-    windows, views, hosts, handlers, app, FakeWindow, FakeView, FakeHost, powerMonitor, nativeTheme, analytics,
+    windows, views, hosts, handlers, app, FakeWindow, FakeView, FakeHost, powerMonitor, nativeTheme, analytics, screen,
     trays, FakeTray, backgroundNotice, shellDialog,
     menu, popup, socketHeaders: vi.fn(), connectWelcome: vi.fn(), removeLegacyHostCookies: vi.fn(async () => {}), hostCookies: {},
     loginShell, readLoginShell, updateCheck, updateDownload, updateInstall,
@@ -335,6 +341,7 @@ vi.mock('electron', () => ({
   dialog: harness.dialog,
   shell: { openExternal: harness.openExternal, showItemInFolder: harness.showItemInFolder },
   nativeTheme: harness.nativeTheme,
+  screen: harness.screen,
   ipcMain: {
     on: harness.ipcOn,
     handle: (channel: string, handler: InvokeHandler) => {
@@ -1741,6 +1748,36 @@ describe('desktop main startup', () => {
     window.webContents.emit('will-navigate', internal, 'dsh-app://app/session/task-1')
     expect(internal.preventDefault).not.toHaveBeenCalled()
     expect(harness.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('restores saved window geometry and saves normal bounds after resize', async () => {
+    const { writeDesktopWindowState, readDesktopWindowState } = await import('../src/window-state.ts')
+    await writeDesktopWindowState(harness.app.getPath('userData'), {
+      bounds: { x: 100, y: 80, width: 1600, height: 1000 }, maximized: true,
+    })
+    await readyForUpdate()
+    const window = harness.windows[0]!
+    expect(window.options).toMatchObject({ x: 100, y: 80, width: 1600, height: 1000 })
+    expect(window.maximize).toHaveBeenCalledOnce()
+    window.getNormalBounds.mockReturnValue({ x: 140, y: 90, width: 1500, height: 950 })
+    window.emit('resize')
+    await vi.advanceTimersByTimeAsync(300)
+    await vi.waitFor(() => {
+      expect(readDesktopWindowState(harness.app.getPath('userData'))).toEqual({
+        bounds: { x: 140, y: 90, width: 1500, height: 950 }, maximized: true,
+      })
+    })
+  })
+
+  it('uses default geometry when saved state is invalid', async () => {
+    const root = harness.app.getPath('userData')
+    mkdirSync(join(root, 'desktop'), { recursive: true })
+    writeFileSync(join(root, 'desktop', 'window-state.json'), JSON.stringify({
+      bounds: { x: 0, y: 0, width: -1, height: 700 }, maximized: false,
+    }))
+    await readyForUpdate()
+    expect(harness.windows[0]!.options).toMatchObject({ width: 1280, height: 820 })
+    expect(harness.windows[0]!.maximize).not.toHaveBeenCalled()
   })
 
   async function readyForUpdate() {

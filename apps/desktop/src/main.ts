@@ -21,6 +21,7 @@ import {
   nativeImage,
   nativeTheme,
   protocol,
+  screen,
   session,
   shell,
   type IpcMainEvent,
@@ -72,6 +73,7 @@ import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
+import { readDesktopWindowState, restoreWindowBounds, writeDesktopWindowState } from './window-state.ts'
 
 let focusPrimaryWindow = (): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
@@ -265,13 +267,19 @@ function platformLoginUrl(authorizeUrl: string): string {
   return url.href
 }
 
-function createWindow(preload: string, show = false, primary = false): BrowserWindow {
+function createWindow(
+  preload: string,
+  show = false,
+  primary = false,
+  initialBounds?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 520,
     minHeight: 600,
     show,
+    ...initialBounds,
     ...(process.platform === 'win32' && primary ? {
       backgroundColor: chromeFallbackFill(),
       titleBarStyle: 'hidden' as const,
@@ -1393,8 +1401,37 @@ async function main(): Promise<void> {
     }
   }
   const createMainWindow = (): BrowserWindow => {
-    const window = createWindow(appPreload, false, true)
+    const saved = readDesktopWindowState(app.getPath('userData'))
+    const initialBounds = saved === undefined ? undefined : restoreWindowBounds(
+      saved.bounds,
+      screen.getDisplayMatching(saved.bounds),
+      { width: 520, height: 600 },
+    )
+    const window = createWindow(appPreload, false, true, initialBounds)
     mainWindow = window
+    let saveTimer: NodeJS.Timeout | undefined
+    const saveWindowState = (): void => {
+      if (saveTimer !== undefined) clearTimeout(saveTimer)
+      saveTimer = undefined
+      if (window.isDestroyed() || window.isFullScreen() || window.isMinimized()) return
+      void writeDesktopWindowState(app.getPath('userData'), {
+        bounds: window.getNormalBounds(),
+        maximized: window.isMaximized(),
+      })
+    }
+    const scheduleWindowStateSave = (): void => {
+      if (saveTimer !== undefined) clearTimeout(saveTimer)
+      saveTimer = setTimeout(saveWindowState, 300)
+    }
+    window.on('resize', scheduleWindowStateSave)
+    window.on('move', scheduleWindowStateSave)
+    window.on('maximize', scheduleWindowStateSave)
+    window.on('unmaximize', scheduleWindowStateSave)
+    window.on('close', saveWindowState)
+    window.on('closed', () => {
+      if (saveTimer !== undefined) clearTimeout(saveTimer)
+    })
+    if (saved?.maximized === true) window.maximize()
     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
     shortcuts.attach(window)
     window.on('focus', automaticCheck)
