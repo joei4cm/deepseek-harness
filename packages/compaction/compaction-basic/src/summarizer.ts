@@ -5,7 +5,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { contentHasImage, BlockAssembler, LlmError } from '@deepseek-ai/dsh-llm'
+import { contentHasImage, BlockAssembler, EMPTY_RESPONSE_CODE, LlmError } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type {
   ContentBlock, FinishReason, GenerateOptions, Message, RequestMessage, TokenUsage, ToolSchema,
@@ -24,6 +24,15 @@ export type SummaryRoute = Pick<GenerateOptions, 'provider' | 'model'>
 /** Tags wrapping the structured summary inside the landed checkpoint node. */
 const SUMMARY_OPEN_TAG = '<compacted-summary>'
 const SUMMARY_CLOSE_TAG = '</compacted-summary>'
+
+/**
+ * Total summarization calls allowed before an empty completion fails the
+ * compaction. A degenerate empty completion is a transient sampling outcome
+ * rather than a contract failure, so the call is re-issued a bounded number of
+ * times; a persistently empty route still fails loudly instead of retrying
+ * forever inside one summarization.
+ */
+const EMPTY_SUMMARY_ATTEMPTS = 3
 
 /**
  * The summarization directive, delivered as the FINAL user message after the
@@ -92,13 +101,13 @@ export type SummaryResult = {
   provider: string
   model: string
   maxTokens?: number
-  /** Provider-reported usage for this summarization request. */
+  /** Provider-reported usage summed across the summarization calls this result took. */
   usage?: TokenUsage
 } & (
   | {
     /** Complete provider output before the text-only summary projection. */
     rawOutput: ContentBlock[]
-    /** Identifies exactly one call through this context's `ctx.llm.stream()`. */
+    /** Marks output gathered through this context's `ctx.llm.stream()` calls. */
     llmStreamCall: true
   }
   | {
@@ -112,7 +121,11 @@ export type SummaryResult = {
 /**
  * Run the default cache-reusing `ctx.llm.stream()` summarization call: replay
  * the conversation prefix, then append the compaction instruction as the final
- * user message so the provider's warm prefix cache is reused.
+ * user message so the provider's warm prefix cache is reused. An empty
+ * completion — a clean finish carrying no text summary, or the provider's
+ * `EMPTY_RESPONSE` classification — is re-issued up to
+ * {@link EMPTY_SUMMARY_ATTEMPTS} total calls before it fails the compaction;
+ * every other terminal failure throws on its first occurrence.
  * @param ctx - context providing the LLM service.
  * @param config - resolved backend configuration.
  * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
@@ -139,7 +152,6 @@ export async function summarizeWithLlm(
     )
   }
 
-  const assembler = new BlockAssembler()
   const messages: RequestMessage[] = [
     ...input.messages,
     deepFreeze({
@@ -158,23 +170,64 @@ export async function summarizeWithLlm(
     purpose: 'compaction',
     ...signal === undefined ? {} : { signal },
   }
-  for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk)
-  const error = finishError(assembler.finish)
-  if (error !== undefined) throw error
-
-  const rawOutput = assembler.blocks()
-  const summary = summaryText(rawOutput)
-  if (!summary.some(block => block.text.trim().length > 0)) {
-    throw new Error('summarization produced no text summary content')
+  let usage: TokenUsage | undefined
+  for (let attempt = 1; ; attempt += 1) {
+    signal?.throwIfAborted()
+    const assembler = new BlockAssembler()
+    for await (const chunk of ctx.llm.stream(options)) assembler.push(chunk)
+    usage = assembler.usage === undefined
+      ? usage
+      : usage === undefined ? assembler.usage : addTokenUsage(usage, assembler.usage)
+    const failure = finishError(assembler.finish)
+    if (failure !== undefined && !isEmptyResponseFailure(failure)) throw failure
+    if (failure === undefined) {
+      const rawOutput = assembler.blocks()
+      const summary = summaryText(rawOutput)
+      if (summary.some(block => block.text.trim().length > 0)) {
+        return {
+          summary,
+          rawOutput,
+          llmStreamCall: true,
+          provider: options.provider,
+          model: options.model,
+          maxTokens: config.maxTokens,
+          ...(usage === undefined ? {} : { usage }),
+        }
+      }
+    }
+    if (attempt >= EMPTY_SUMMARY_ATTEMPTS) {
+      if (failure !== undefined) throw failure
+      throw new Error(
+        `summarization produced no text summary content after ${EMPTY_SUMMARY_ATTEMPTS} attempts`,
+      )
+    }
   }
+}
+
+/** Whether a terminal summarization failure is the retryable empty-completion class. */
+function isEmptyResponseFailure(error: Error): boolean {
+  return error instanceof LlmError && error.code === EMPTY_RESPONSE_CODE
+}
+
+/**
+ * Add one attempt's provider usage to the running total. An optional counter
+ * survives only when every contribution reports it, so a partial total is never
+ * presented as complete.
+ */
+function addTokenUsage(total: TokenUsage, next: TokenUsage): TokenUsage {
+  const sum = (a: number | undefined, b: number | undefined): number | undefined =>
+    a === undefined || b === undefined ? undefined : a + b
+  const totalTokens = sum(total.totalTokens, next.totalTokens)
+  const cacheReadTokens = sum(total.cacheReadTokens, next.cacheReadTokens)
+  const cacheWriteTokens = sum(total.cacheWriteTokens, next.cacheWriteTokens)
+  const reasoningTokens = sum(total.reasoningTokens, next.reasoningTokens)
   return {
-    summary,
-    rawOutput,
-    llmStreamCall: true,
-    provider: options.provider,
-    model: options.model,
-    maxTokens: config.maxTokens,
-    ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
+    inputTokens: total.inputTokens + next.inputTokens,
+    outputTokens: total.outputTokens + next.outputTokens,
+    ...totalTokens === undefined ? {} : { totalTokens },
+    ...cacheReadTokens === undefined ? {} : { cacheReadTokens },
+    ...cacheWriteTokens === undefined ? {} : { cacheWriteTokens },
+    ...reasoningTokens === undefined ? {} : { reasoningTokens },
   }
 }
 

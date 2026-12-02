@@ -49,13 +49,13 @@ declare module '@deepseek-ai/dsh-session/types' {
       model: string
       /** The generation cap the summarize call sent, when one applied. */
       maxTokens?: number
-      /** Provider-reported token usage for the summarization request, when emitted. */
+      /** Provider-reported token usage summed across the summarization calls, when emitted. */
       usage?: TokenUsage
     } & (
       | {
         /** Complete provider output before the backend's safe summary projection. */
         rawOutput: ContentBlock[]
-        /** Identifies exactly one call through this context's `ctx.llm.stream()`. */
+        /** Marks output gathered through this context's `ctx.llm.stream()` calls. */
         llmStreamCall: true
       }
       | {

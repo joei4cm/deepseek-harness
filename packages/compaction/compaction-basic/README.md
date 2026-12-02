@@ -241,7 +241,7 @@ Rules:
 
 #### Token effect
 
-This is a separate model call: the replayed conversation prefix plus the fixed instruction as input, with `maxTokens`-capped output. Convergence retries can pay this cost more than once.
+This is a separate model call: the replayed conversation prefix plus the fixed instruction as input, with `maxTokens`-capped output. An empty completion — a clean finish carrying no text summary or the provider's `EMPTY_RESPONSE` classification — is re-issued for up to three calls in total before it fails the compaction; convergence retries can pay this cost more than once.
 
 #### KV Cache effect
 

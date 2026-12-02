@@ -16,7 +16,7 @@ import {
   resolveTargetPolicy,
 } from '@deepseek-ai/dsh-compaction-basic/src/config.ts'
 import type { CompactionResult } from '@deepseek-ai/dsh-compaction'
-import LlmRuntime, { createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, createToolResultMessage, LlmAdapter , createMessage } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, createSystemMessage, createToolResultMessage, EMPTY_RESPONSE_CODE, LlmAdapter , createMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
   ContentBlock,
@@ -1767,6 +1767,140 @@ describe('default one-shot summarizer', () => {
     const { compact } = await summarizerHarness([{ type: 'reasoning', text: 'private' }])
     await expect(compact.runSummarize(promptInput('history'), agent(conversation(1), MODEL)))
       .rejects.toThrow(/no text summary content/)
+  })
+
+  it('retries an empty summarization response and returns the later summary', async () => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }])
+    const empty = new ScriptedAdapter([])
+    const firstUsage: TokenUsage = { inputTokens: 10, outputTokens: 2 }
+    empty.usage = firstUsage
+    const summary = new ScriptedAdapter([{ type: 'text', text: 'summary' }])
+    const calls = vi.spyOn(adapter, 'stream')
+      .mockImplementationOnce(options => empty.stream(options))
+      .mockImplementationOnce(options => summary.stream(options))
+
+    const output = await compact.runSummarize(promptInput('history'), agent(conversation(1), MODEL), SIGNAL)
+
+    expect(output.summary).toEqual([{ type: 'text', text: 'summary' }])
+    // The successful attempt reported no usage, so the first attempt's stands.
+    expect(output.usage).toEqual(firstUsage)
+    expect(calls).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries an EMPTY_RESPONSE finish and returns the later summary', async () => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }])
+    const empty = new ScriptedAdapter([], {
+      kind: 'error',
+      failure: { message: 'model returned a completed response with no content', code: EMPTY_RESPONSE_CODE },
+    })
+    const summary = new ScriptedAdapter([{ type: 'text', text: 'summary' }])
+    const calls = vi.spyOn(adapter, 'stream')
+      .mockImplementationOnce(options => empty.stream(options))
+      .mockImplementationOnce(options => summary.stream(options))
+
+    const output = await compact.runSummarize(promptInput('history'), agent(conversation(1), MODEL), SIGNAL)
+
+    expect(output.summary).toEqual([{ type: 'text', text: 'summary' }])
+    expect(calls).toHaveBeenCalledTimes(2)
+  })
+
+  it('fails after the attempt bound when every summarization response is empty', async () => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }])
+    const empty = new ScriptedAdapter([])
+    const calls = vi.spyOn(adapter, 'stream').mockImplementation(options => empty.stream(options))
+
+    await expect(compact.runSummarize(promptInput('history'), agent(conversation(1), MODEL), SIGNAL))
+      .rejects.toThrow(/no text summary content after 3 attempts/)
+    expect(calls).toHaveBeenCalledTimes(3)
+  })
+
+  it('rethrows the EMPTY_RESPONSE failure after the attempt bound', async () => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }])
+    const empty = new ScriptedAdapter([], {
+      kind: 'error',
+      failure: { message: 'model returned a completed response with no content', code: EMPTY_RESPONSE_CODE },
+    })
+    const calls = vi.spyOn(adapter, 'stream').mockImplementation(options => empty.stream(options))
+
+    await expect(compact.runSummarize(promptInput('history'), agent(conversation(1), MODEL), SIGNAL))
+      .rejects.toMatchObject({ code: EMPTY_RESPONSE_CODE })
+    expect(calls).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([
+    { kind: 'error', failure: { message: 'provider failed', code: 'SERVER' } },
+    { kind: 'max-tokens' },
+  ] as Array<(StreamChunk & { type: 'finish' })['reason']>)(
+    'does not retry terminal finish %#',
+    async (finish) => {
+      const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }], finish)
+      const calls = vi.spyOn(adapter, 'stream')
+
+      await expect(compact.runSummarize(promptInput('history'), agent(conversation(1), MODEL), SIGNAL))
+        .rejects.toThrow()
+      expect(calls).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('sums provider usage across summarization attempts', async () => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }])
+    const empty = new ScriptedAdapter([])
+    empty.usage = {
+      inputTokens: 10, outputTokens: 2, totalTokens: 12, cacheReadTokens: 5, cacheWriteTokens: 1,
+    }
+    const summary = new ScriptedAdapter([{ type: 'text', text: 'summary' }])
+    summary.usage = { inputTokens: 20, outputTokens: 3, totalTokens: 25, cacheReadTokens: 6 }
+    vi.spyOn(adapter, 'stream')
+      .mockImplementationOnce(options => empty.stream(options))
+      .mockImplementationOnce(options => summary.stream(options))
+
+    const output = await compact.runSummarize(promptInput('history'), agent(conversation(1), MODEL), SIGNAL)
+
+    // cacheWriteTokens and reasoningTokens are omitted: not every attempt reported them.
+    expect(output.usage).toEqual({
+      inputTokens: 30,
+      outputTokens: 5,
+      totalTokens: 37,
+      cacheReadTokens: 11,
+    })
+  })
+
+  it('keeps only the optional usage counters every attempt reported', async () => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }])
+    const empty = new ScriptedAdapter([])
+    empty.usage = { inputTokens: 1, outputTokens: 1, cacheWriteTokens: 3, reasoningTokens: 4 }
+    const summary = new ScriptedAdapter([{ type: 'text', text: 'summary' }])
+    summary.usage = { inputTokens: 2, outputTokens: 2, cacheWriteTokens: 5, reasoningTokens: 6 }
+    vi.spyOn(adapter, 'stream')
+      .mockImplementationOnce(options => empty.stream(options))
+      .mockImplementationOnce(options => summary.stream(options))
+
+    const output = await compact.runSummarize(promptInput('history'), agent(conversation(1), MODEL), SIGNAL)
+
+    // totalTokens and cacheReadTokens are omitted: not every attempt reported them.
+    expect(output.usage).toEqual({
+      inputTokens: 3,
+      outputTokens: 3,
+      cacheWriteTokens: 8,
+      reasoningTokens: 10,
+    })
+  })
+
+  it('stops retrying when the signal aborts between attempts', async () => {
+    const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'unused' }])
+    const empty = new ScriptedAdapter([])
+    const controller = new AbortController()
+    const reason = new Error('cancelled between attempts')
+    const calls = vi.spyOn(adapter, 'stream')
+      .mockImplementationOnce((options) => {
+        controller.abort(reason)
+        return empty.stream(options)
+      })
+
+    await expect(compact.runSummarize(
+      promptInput('history'), agent(conversation(1), MODEL), controller.signal,
+    )).rejects.toBe(reason)
+    expect(calls).toHaveBeenCalledTimes(1)
   })
 
   it('rejects image summary output instead of silently dropping it', async () => {
