@@ -128,3 +128,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `118-markdown-windows-directory-hashes.md` | `fix/markdown-windows-hash-directories` | upstream `master` `841f76d3c5` | `#14733` |
 | `119-workspace-realpath-link-walk.md` | `fix/workspace-realpath-callback` | upstream `master` `841f76d3c5` | `#14736` |
 | `120-queued-submission-retirement.md` | `fix/queued-submission-retirement` | upstream `master` `841f76d3c5` | `#14738` |
+| `121-continuation-interrupted-turn.md` | `fix/continuation-interrupted-turn` | upstream `master` `841f76d3c5` | `#14751` |
