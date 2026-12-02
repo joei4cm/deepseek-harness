@@ -682,6 +682,28 @@ describe('observed retirement', () => {
     frames[0]?.(0)
     expect(session.getSnapshot().pendingSubmissions).toEqual([])
   })
+
+  it('retires the echo when the runtime never delivers the animation frame', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    await session.open()
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
+      frames.push(fn)
+      return frames.length
+    })
+    const onRetire = vi.fn()
+    const handle = await submitAccepted(session, { mode: 'queue', text: '丢帧', attachments: [], onRetire })
+    await pushEvent(mock, promptEvent(SessionSeq(0), handle.requestId))
+    expect(session.getSnapshot().pendingSubmissions).toHaveLength(1)
+    expect(frames).toHaveLength(1)
+    // A window that pauses its frame clock drops the frame; the fallback timer retires the echo anyway.
+    await new Promise(resolve => setTimeout(resolve, 1_100))
+    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+    expect(onRetire).toHaveBeenCalledExactlyOnceWith({ reason: 'observed', attachments: [] })
+    // A frame that arrives after the fallback must not retire the echo twice.
+    frames[0]?.(0)
+    expect(onRetire).toHaveBeenCalledExactlyOnceWith({ reason: 'observed', attachments: [] })
+  })
 })
 
 describe('disposal', () => {

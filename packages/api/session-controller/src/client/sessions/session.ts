@@ -1079,10 +1079,28 @@ export class Session implements SessionFace {
   }
 }
 
-/** Run one callback on the next animation frame, or a macrotask where no frame clock exists. */
+/** Delay after which a frame-delayed callback runs without its frame. */
+const FRAME_FALLBACK_MS = 1_000
+
+/**
+ * Run one callback on the next animation frame, or a macrotask where no frame
+ * clock exists. A window that pauses its frame clock never delivers the
+ * frame, so a fallback timer runs the callback as well; it runs once.
+ * @param fn - the callback to run.
+ */
 function scheduleFrame(fn: () => void): void {
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { fn() })
-  else setTimeout(fn, 0)
+  if (typeof requestAnimationFrame !== 'function') {
+    setTimeout(fn, 0)
+    return
+  }
+  let ran = false
+  const run = (): void => {
+    if (ran) return
+    ran = true
+    fn()
+  }
+  requestAnimationFrame(run)
+  setTimeout(run, FRAME_FALLBACK_MS)
 }
 
 /** Attachment references in one structurally-read content block list, in block order. */
