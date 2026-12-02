@@ -129,3 +129,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `119-workspace-realpath-link-walk.md` | `fix/workspace-realpath-callback` | upstream `master` `841f76d3c5` | `#14736` |
 | `120-queued-submission-retirement.md` | `fix/queued-submission-retirement` | upstream `master` `841f76d3c5` | `#14738` |
 | `121-continuation-interrupted-turn.md` | `fix/continuation-interrupted-turn` | upstream `master` `841f76d3c5` | `#14751` |
+| `122-compaction-empty-summarizer-retry.md` | `fix/compaction-empty-summarizer-retry` | upstream `master` `841f76d3c5` | `#14742` |
