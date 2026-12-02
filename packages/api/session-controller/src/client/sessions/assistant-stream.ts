@@ -123,6 +123,8 @@ export class ClientAssistantStream {
    * Fold one dense transient frame and release its named durable settlement.
    * Successful messages retain their transient rows until the owning Step ends;
    * interrupted messages, failed attempts, and abandonment retire them immediately.
+   * A chunk index mismatch clears the active attempt so its remaining frames cannot
+   * repeatedly request rebaseline before the replacement baseline arrives.
    * @param frame - next Assistant stream frame received by the follow connection.
    * @returns a transient, publication, or rebaseline decision, or `undefined` when no entry becomes visible.
    */
@@ -146,7 +148,12 @@ export class ClientAssistantStream {
         // frame to reconstruct. Its durable settlement publishes directly;
         // ignore the transient suffix until the next known start.
         if (attempt === undefined || attempt.attemptId !== frame.attemptId) return undefined
-        if (frame.index !== attempt.nextIndex) return { type: 'rebaseline' }
+        if (frame.index !== attempt.nextIndex) {
+          // Drop the mismatched attempt so its remaining frames cannot request
+          // another rebaseline before the replacement baseline arrives.
+          this.activeAttempt = undefined
+          return { type: 'rebaseline' }
+        }
         attempt.nextIndex += 1
         this.transientInGap += 1
         return {

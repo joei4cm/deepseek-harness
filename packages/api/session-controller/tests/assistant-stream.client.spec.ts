@@ -213,6 +213,19 @@ describe('ClientAssistantStream', () => {
     expect(endMismatch.acceptFrame(end(1, { kind: 'abandoned' }))).toEqual({ type: 'rebaseline' })
   })
 
+  it('clears a mismatched attempt until its replacement baseline arrives', () => {
+    const stream = opened()
+    expect(stream.acceptFrame(chunkFrame(0))).toEqual(expect.objectContaining({ type: 'transient' }))
+    expect(stream.acceptFrame(chunkFrame(2))).toEqual({ type: 'rebaseline' })
+    const staleSuffix = Array.from({ length: 1000 }, (_, offset) => stream.acceptFrame(chunkFrame(offset + 3)))
+    expect(staleSuffix.every(result => result === undefined)).toBe(true)
+    expect(stream.acceptFrame(end(1003, { kind: 'abandoned' }))).toBeUndefined()
+
+    const visible = stream.replace([], baseline(3))
+    expect(visible).toHaveLength(2)
+    expect(stream.acceptFrame(chunkFrame(3))).toEqual(expect.objectContaining({ type: 'transient' }))
+  })
+
   it('settles abandonment only when no durable settlement remains pending', () => {
     const empty = opened()
     expect(empty.acceptFrame(end(0, { kind: 'abandoned' }))).toEqual({
