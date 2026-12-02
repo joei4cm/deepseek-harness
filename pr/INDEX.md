@@ -126,3 +126,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `116-desktop-window-geometry-persistence.md` | `fix/desktop-window-geometry-persistence` | upstream `master` `841f76d3c5` | `#14715` |
 | `117-menu-linear-anchor-insets.md` | `fix/menu-linear-anchor-insets` | upstream `master` `841f76d3c5` | `#14718` |
 | `118-markdown-windows-directory-hashes.md` | `fix/markdown-windows-hash-directories` | upstream `master` `841f76d3c5` | `#14733` |
+| `119-workspace-realpath-link-walk.md` | `fix/workspace-realpath-callback` | upstream `master` `841f76d3c5` | `#14736` |
