@@ -122,3 +122,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `112-subprocess-android-process-inspector.md` | `fix/subprocess-android-process-inspector` | upstream `master` `841f76d3c5` | `#14688` |
 | `113-queue-dock-transcript-placement.md` | `fix/queue-dock-transcript-placement` | upstream `master` `841f76d3c5` | `#14664` |
 | `114-desktop-quit-context-inbox.md` | `fix/desktop-quit-context-inbox` | upstream `master` `841f76d3c5` | `#13203`, `#14694` |
+| `115-assistant-stream-rebaseline-latch.md` | `fix/assistant-stream-rebaseline-latch` | upstream `master` `841f76d3c5` | `#14729` |

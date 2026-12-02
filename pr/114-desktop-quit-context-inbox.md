@@ -10,7 +10,7 @@
 
 **Module responsibilities and dependencies**：无。
 
-**GUI evidence**：尚未嵌入 GIF。本机的 Electron 窗口探针因 SUID sandbox helper 配置不满足要求而中止，实际 Desktop 退出流程尚未运行；须在具备可用 Electron 运行环境的机器上按本 PR 的分支构建补录并附加。设计或产品评审待完成。
+**GUI evidence**：尚未嵌入 GIF。隔离环境中的 Electron 以 `--no-sandbox` 启动并显示 Desktop 主界面，但截图在等待字体加载后超时；尚未创建会话、切换审批策略或验证实际退出流程。需要在可正常截图的环境中补录；设计或产品评审待完成。
 
 ## Testing
 
