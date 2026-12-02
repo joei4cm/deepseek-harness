@@ -65,6 +65,9 @@ describe('Markdown file links', () => {
 
   it.each([
     ['D:\\dsh\\toc-agent\\.deploy\\notes.md', 'D:\\dsh\\toc-agent\\.deploy\\notes.md', undefined],
+    ['X:\\#foo\\#bar\\lessons\\0005.html', 'X:\\#foo\\#bar\\lessons\\0005.html', undefined],
+    ['X:\\#foo\\#bar\\lessons\\0005.html#L4', 'X:\\#foo\\#bar\\lessons\\0005.html', { line: 4 }],
+    ['X:\\#foo\\lessons\\0005.html#heading', 'X:\\#foo\\lessons\\0005.html', undefined],
     ['<D:\\My Files\\.config\\a_b.md>', 'D:\\My Files\\.config\\a_b.md', undefined],
     ['D:\\.deploy\\notes.md#L4', 'D:\\.deploy\\notes.md', { line: 4 }],
     ['D:/repo\\.github\\ci.yml', 'D:/repo\\.github\\ci.yml', undefined],

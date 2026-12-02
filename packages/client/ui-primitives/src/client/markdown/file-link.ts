@@ -15,13 +15,15 @@ export function isExplicitFilePath(value: string): boolean {
  * precedence over URLs. Other parseable absolute URLs are not file links.
  * Fragments take precedence over colon suffixes; invalid locations open the
  * file without selecting a line. Columns are consumed but not selected.
- * Percent-encode literal `?`, `#`, and numeric colon suffixes in filenames.
+ * Windows backslash paths may contain literal `#` in directory segments.
+ * Percent-encode literal `?`, filename `#`, and numeric colon suffixes.
  * @param value - Parsed Markdown link destination.
  * @returns A local path and optional first line, or undefined for URLs,
  * fragment-only links, queries, malformed escapes, or control characters.
  */
 export function parseFileLink(value: string): { path: string; line?: number } | undefined {
-  const hash = value.indexOf('#')
+  const windowsPath = /^(?:[a-z]:)?\\/i.test(value)
+  const hash = value.indexOf('#', windowsPath ? value.lastIndexOf('\\') + 1 : 0)
   const destination = hash < 0 ? value : value.slice(0, hash)
   if (destination.includes('?')) return undefined
   let path: string
