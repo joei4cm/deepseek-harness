@@ -3,8 +3,36 @@
  * @module @deepseek-ai/dsh-workspace/src/paths
  */
 
-import { realpath } from 'node:fs/promises'
+import { realpath as realpathCallback } from 'node:fs'
+import { realpath as realpathNative, stat } from 'node:fs/promises'
 import { posix, win32 } from 'node:path'
+
+/**
+ * Resolve through the callback API's link walk. Redirected Windows volumes can
+ * reject the native final-path query while `lstat` and `readlink` still resolve
+ * the same path.
+ * @param path - Absolute path to resolve.
+ * @returns the canonical absolute path.
+ */
+function realpathJs(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    realpathCallback(path, (error, resolved) => {
+      if (error === null) resolve(resolved)
+      else reject(error)
+    })
+  })
+}
+
+async function realpath(path: string): Promise<string> {
+  try {
+    return await realpathNative(path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    const info = await stat(path).catch(() => undefined)
+    if (info === undefined) throw error
+    return await realpathJs(path)
+  }
+}
 
 /**
  * Check whether a path names one fixed Host location without process cwd or
@@ -45,7 +73,9 @@ export function defaultWorkspaceTitle(
  * checks go through the same canon. Relative paths reject before `realpath` can
  * resolve them from the Host cwd or current Windows drive. A path that does not
  * exist rejects with the original `ENOENT` — this is `create`'s reject path (a
- * workspace must point at an existing directory).
+ * workspace must point at an existing directory). When the native query reports
+ * `ENOENT` for a path that still exists, resolution falls back to `fs.realpath`'s
+ * link walk for filesystems that reject the native final-path query.
  * @param path - The path to canonicalize.
  * @returns the canonical absolute path.
  */
