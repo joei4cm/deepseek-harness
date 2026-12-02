@@ -45,9 +45,11 @@
   --dsh-menu-window-top: max(12px, var(--dsh-frame-overlay-top, 12px));
   position: fixed;
   position-area: none;
-  top: max(var(--dsh-menu-window-top), calc(anchor(bottom) + 4px));
+  /* Anchor insets stay linear because scroll compensation runs after layout;
+     a clamp would drift from a sticky trigger while the transcript grows. */
+  top: calc(anchor(bottom) + 4px);
   bottom: 12px;
-  left: max(12px, anchor(left));
+  left: anchor(left);
   right: 12px;
   justify-self: start;
   align-self: start;
@@ -59,20 +61,20 @@
 }
 .portal[data-anchor-side='top'] {
   top: var(--dsh-menu-window-top);
-  bottom: max(12px, calc(anchor(top) + 4px));
+  bottom: calc(anchor(top) + 4px);
   align-self: end;
   position-try-fallbacks: --dsh-menu-wide-above, --dsh-menu-below, --dsh-menu-wide-below, --dsh-menu-window, --dsh-menu-wide-window;
 }
 .portal[data-anchor-side='right'] {
-  top: max(var(--dsh-menu-window-top), anchor(top));
+  top: anchor(top);
   bottom: 12px;
-  left: max(12px, calc(anchor(right) + 4px));
+  left: calc(anchor(right) + 4px);
   right: 12px;
   position-try-fallbacks: --dsh-menu-left, --dsh-menu-wide-below, --dsh-menu-window, --dsh-menu-wide-window;
 }
 .portal[data-anchor-align='end']:not([data-anchor-side='right']) {
   left: 12px;
-  right: max(12px, anchor(right));
+  right: anchor(right);
   justify-self: end;
   --dsh-menu-wide-align: start;
 }
@@ -80,17 +82,17 @@
 .portal[data-context-menu] { --dsh-menu-window-top: 12px; }
 
 @position-try --dsh-menu-below {
-  top: max(var(--dsh-menu-window-top), calc(anchor(bottom) + 4px));
+  top: calc(anchor(bottom) + 4px);
   bottom: 12px;
   align-self: start;
 }
 @position-try --dsh-menu-above {
   top: var(--dsh-menu-window-top);
-  bottom: max(12px, calc(anchor(top) + 4px));
+  bottom: calc(anchor(top) + 4px);
   align-self: end;
 }
 @position-try --dsh-menu-wide-below {
-  top: max(var(--dsh-menu-window-top), calc(anchor(bottom) + 4px));
+  top: calc(anchor(bottom) + 4px);
   bottom: 12px;
   left: 12px;
   right: 12px;
@@ -99,7 +101,7 @@
 }
 @position-try --dsh-menu-wide-above {
   top: var(--dsh-menu-window-top);
-  bottom: max(12px, calc(anchor(top) + 4px));
+  bottom: calc(anchor(top) + 4px);
   left: 12px;
   right: 12px;
   align-self: end;
@@ -107,7 +109,7 @@
 }
 @position-try --dsh-menu-left {
   left: 12px;
-  right: max(12px, calc(anchor(left) + 4px));
+  right: calc(anchor(left) + 4px);
   justify-self: end;
 }
 /* A tall card keeps its trigger alignment before horizontal clamping is needed. */

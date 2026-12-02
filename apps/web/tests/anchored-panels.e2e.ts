@@ -19,14 +19,18 @@ const PANELS = [
   { file: 'experimental/session-inspector/src/client/views/inspector.module.css', classes: 'typeFilterPanel', align: 'start' },
 ] as const
 
-const COMPOSER_PANELS = PANELS.filter(panel => /(?:ContextMeter|stat-dialog)/.test(panel.file))
+const COMPOSER_PANELS = [
+  { file: 'client/ui-primitives/src/client/Menu.module.css', classes: 'list portal scrollable', side: 'top', gap: 4 },
+  { file: 'client/ui-conversation/src/client/skeleton/ContextMeter.module.css', classes: 'panel', gap: 8 },
+  { file: 'client/ui-chat/src/client/chat/stat-dialog.module.css', classes: 'panel', gap: 8 },
+] as const
 
 it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webkit }])(
   'keeps composer panels on a sticky trigger while the transcript grows ($name)', async ({ engine }) => {
     const browser = await engine.launch()
     onTestFinished(() => browser.close())
     const page = await browser.newPage({ viewport: { width: 1000, height: 600 } })
-    expect(COMPOSER_PANELS).toHaveLength(2)
+    expect(COMPOSER_PANELS).toHaveLength(3)
     for (const panel of COMPOSER_PANELS) {
       const css = await readFile(new URL(`../../../packages/${panel.file}`, import.meta.url), 'utf8')
       // The transcript and sticky seat are synthetic; the panel placement comes from its owner.
@@ -35,25 +39,25 @@ it.each([{ name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webki
       #scroller { height: 100vh; overflow-y: auto; display: flex; flex-direction: column; }
       #transcript { flex: none; }
       #transcript p { margin: 0; height: 40px; }
-      #seat { position: sticky; bottom: 0; flex: none; height: 120px; margin-top: auto; }
+      #seat { position: sticky; bottom: 0; flex: none; height: 120px; margin-top: auto; will-change: transform; }
       #trigger { position: absolute; left: 400px; top: 60px; width: 100px; height: 28px; anchor-name: --probe; }
       #content { height: 80px; width: 180px; }
       </style><div id="scroller"><div id="transcript">${'<p></p>'.repeat(30)}</div>
         <div id="seat"><button id="trigger">Trigger</button></div></div>
-      <div id="panel" class="${panel.classes}" style="position-anchor: --probe"><div id="content">Details</div></div>`)
+      <div id="panel" class="${panel.classes}"${'side' in panel ? ` data-anchor-side="${panel.side}"` : ''} style="position-anchor: --probe"><div id="content">Details</div></div>`)
       await page.locator('#scroller').evaluate((node) => { node.scrollTop = node.scrollHeight })
       const gap = () => page.evaluate(() => {
         const trigger = document.querySelector('#trigger')!.getBoundingClientRect()
         const card = document.querySelector('#panel')!.getBoundingClientRect()
         return { above: Math.round(trigger.top - card.bottom), left: Math.round(card.left - trigger.left) }
       })
-      await expect.poll(gap, { message: `${engine.name()}: ${panel.file} opened` }).toEqual({ above: 8, left: 0 })
+      await expect.poll(gap, { message: `${engine.name()}: ${panel.file} opened` }).toEqual({ above: panel.gap, left: 0 })
       // Streaming output appends below the reader's scroll position while the seat stays stuck.
       for (let index = 0; index < 5; index++) {
         await page.locator('#transcript').evaluate((node) => { node.append(document.createElement('p')) })
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       }
-      await expect.poll(gap, { message: `${engine.name()}: ${panel.file} after output` }).toEqual({ above: 8, left: 0 })
+      await expect.poll(gap, { message: `${engine.name()}: ${panel.file} after output` }).toEqual({ above: panel.gap, left: 0 })
     }
   })
 
