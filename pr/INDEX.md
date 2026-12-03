@@ -136,3 +136,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `126-openai-completions-stray-tool-calls.md` | `fix/openai-completions-stray-tool-calls` | upstream `master` `841f76d3c5` | `#14810` |
 | `127-responses-arguments-done-missing.md` | `fix/responses-arguments-done-missing` | upstream `master` `841f76d3c5` | `#14807` |
 | `128-responses-incomplete-missing-status.md` | `fix/responses-incomplete-missing-status` | upstream `master` `841f76d3c5` | `#14814` |
+| `129-anthropic-signed-thinking-surrogates.md` | `fix/anthropic-signed-thinking-surrogates` | upstream `master` `841f76d3c5` | `#14826` |
