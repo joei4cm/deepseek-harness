@@ -98,3 +98,17 @@ index 7da1c45..296d131 100644
                  break;
              }
              case "toolcall_end":
+diff --git a/dist/api/google-shared.js b/dist/api/google-shared.js
+index 4fab46be4..1bcf7680a 100644
+--- a/dist/api/google-shared.js
++++ b/dist/api/google-shared.js
+@@ -130,7 +130,8 @@ function getGeminiMajorVersion(modelId) {
+         (geminiMajorVersion !== undefined && geminiMajorVersion >= 3));
+ }
+ function getGeminiMajorVersion(modelId) {
+-    const match = modelId.toLowerCase().match(/^gemini(?:-live)?-(\d+)/);
++    const unprefixedModelId = modelId.slice(modelId.lastIndexOf("/") + 1);
++    const match = unprefixedModelId.toLowerCase().match(/^gemini(?:-live)?-(\d+)/);
+     if (!match)
+         return undefined;
+     return Number.parseInt(match[1], 10);

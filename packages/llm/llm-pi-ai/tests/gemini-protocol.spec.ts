@@ -3,6 +3,9 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { createMessage } from '@deepseek-ai/dsh-llm'
+import { convertMessages, requiresToolCallId, supportsGoogleStrictToolSampling } from '@earendil-works/pi-ai/api/google-shared'
+import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript'
+import type { Model } from '@earendil-works/pi-ai'
 import * as PiAi from '../src/index.ts'
 import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer } from './mock-server.ts'
@@ -80,4 +83,39 @@ it('returns a Gemini function call and replays it with its result', async () => 
     { role: 'model', parts: [{ functionCall: { name: 'count', args: { value: 2 } }, thoughtSignature: 'c2ln' }] },
     { role: 'user', parts: [{ functionResponse: { name: 'count' } }] },
   ] })
+})
+
+it('keeps Gemini 2.x image tool results in a separate user turn for prefixed model IDs', () => {
+  const model: Model<'google-generative-ai'> = {
+    id: 'google/gemini-2.5-flash',
+    name: 'Gemini 2.5 Flash',
+    api: 'google-generative-ai',
+    provider: 'google',
+    baseUrl: 'https://generativelanguage.googleapis.com',
+    input: ['text', 'image'],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    reasoning: true,
+    contextWindow: 1_048_576,
+    maxTokens: 65_536,
+  }
+  expect(requiresToolCallId(model.id)).toBe(false)
+  expect(supportsGoogleStrictToolSampling(model.id)).toBe(false)
+  expect(requiresToolCallId('google/gemini-3.0-flash')).toBe(true)
+  expect(supportsGoogleStrictToolSampling('google/gemini-3.0-flash')).toBe(true)
+
+  const context = normalizeContext({ messages: [{
+    role: 'toolResult',
+    toolCallId: 'read-image-call',
+    toolName: 'read_image',
+    content: [{ type: 'image', data: 'AQ==', mimeType: 'image/png' }],
+    isError: false,
+    timestamp: 0,
+  }] })
+
+  const contents = convertMessages(model, context)
+
+  expect(contents).toEqual([
+    { role: 'user', parts: [{ functionResponse: { name: 'read_image', response: { output: '(see attached image)' } } }] },
+    { role: 'user', parts: [{ text: 'Tool result image:' }, { inlineData: { mimeType: 'image/png', data: 'AQ==' } }] },
+  ])
 })
