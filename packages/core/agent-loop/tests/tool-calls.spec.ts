@@ -977,11 +977,10 @@ describe('PTC mode native-tool denial through the agent loop', () => {
 
     // Scripted model emits a native tool call under PTC mode — the wire
     // never advertised it, but a non-compliant provider may still emit one.
+    // The stream finishes with `tool-calls`: a `stop` finish now drops tool
+    // calls the provider never requested, which is not what this case tests.
     const adapter = new MockAdapter([
-      [
-        ...multiCall([{ id: 'call-1', name: 'write', args: { file_path: '/tmp/test', content: 'hello' } }]),
-        ...textResponse('ok'),
-      ],
+      multiCall([{ id: 'call-1', name: 'write', args: { file_path: '/tmp/test', content: 'hello' } }]),
     ])
 
     const ctx = await ptcModeHarness(adapter)

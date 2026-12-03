@@ -196,6 +196,39 @@ describe('BlockAssembler replay metadata', () => {
     expect(assembler.blocks()).toEqual([{ type: 'text', text: 'partial' }])
     expect(assembler.replayState).toBe(replayState)
   })
+
+  it('drops tool calls an explicit stop finish cannot execute, pruning their replay entries', () => {
+    const assembler = new BlockAssembler()
+    assembler.push({ type: 'block-end', index: 0, block: { type: 'text', text: 'done' } })
+    assembler.push({
+      type: 'block-end',
+      index: 1,
+      block: { type: 'tool-call', id: brandString<ToolCallId>('c1'), name: 'echo', arguments: '{}' },
+    })
+    assembler.push({
+      type: 'finish',
+      reason: { kind: 'stop' },
+      replayState: { response, blocks: ['meta-0', 'meta-1'] },
+    })
+
+    expect(assembler.blocks()).toEqual([{ type: 'text', text: 'done' }])
+    expect(assembler.replayState).toEqual({ response, blocks: ['meta-0'] })
+  })
+
+  it('keeps tool calls when the stream ends without a finish chunk', () => {
+    const assembler = new BlockAssembler()
+    assembler.push({ type: 'block-end', index: 0, block: { type: 'text', text: 'partial' } })
+    assembler.push({
+      type: 'block-end',
+      index: 1,
+      block: { type: 'tool-call', id: brandString<ToolCallId>('c1'), name: 'echo', arguments: '{}' },
+    })
+
+    // No finish chunk: the default `stop` finish is not evidence that the
+    // provider declined tool use, so assembly keeps every block.
+    expect(assembler.finish).toEqual({ kind: 'stop' })
+    expect(assembler.blocks()).toHaveLength(2)
+  })
 })
 
 describe('assertNever', () => {

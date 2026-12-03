@@ -129,4 +129,45 @@ describe('streamed tool-call arguments (patched pi-ai)', () => {
     expect(partials.every(partial => JSON.stringify(partial) === '{}')).toBe(true)
     expect(final).toEqual(args)
   })
+
+  it('openai-completions drops a stray tool call a stop finish cannot execute', async () => {
+    // A broken upstream streams a normal answer plus a stray tool_calls delta,
+    // then ends with finish_reason "stop". The provider signaled no tool use,
+    // so assembly must not hand the loop a call to run.
+    const server = await mockServer([{ events: [
+      JSON.stringify({ choices: [{
+        delta: { role: 'assistant', content: 'Done, nothing else needed.' },
+        index: 0, finish_reason: null,
+      }] }),
+      JSON.stringify({ choices: [{
+        delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'pwsh', arguments: '{"command":"echo accidental"}' } }] },
+        index: 0, finish_reason: null,
+      }] }),
+      '{"choices":[{"delta":{},"index":0,"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}',
+      '[DONE]',
+    ] }])
+    const assembler = new BlockAssembler()
+    for await (const chunk of toStreamChunks(streamCompletions(model('openai-completions', server.url), context, { apiKey: 'test-key' }))) {
+      assembler.push(chunk)
+    }
+    expect(assembler.finish).toEqual({ kind: 'stop' })
+    expect(assembler.blocks()).toEqual([{ type: 'text', text: 'Done, nothing else needed.' }])
+  })
+
+  it('openai-completions keeps a tool call its tool_calls finish requests', async () => {
+    const server = await mockServer([{ events: [
+      JSON.stringify({ choices: [{
+        delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'pwsh', arguments: '{"command":"echo intended"}' } }] },
+        index: 0, finish_reason: null,
+      }] }),
+      '{"choices":[{"delta":{},"index":0,"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":3,"completion_tokens":1}}',
+      '[DONE]',
+    ] }])
+    const assembler = new BlockAssembler()
+    for await (const chunk of toStreamChunks(streamCompletions(model('openai-completions', server.url), context, { apiKey: 'test-key' }))) {
+      assembler.push(chunk)
+    }
+    expect(assembler.finish).toEqual({ kind: 'tool-calls' })
+    expect(assembler.blocks()).toEqual([{ type: 'tool-call', id: 'call_1', name: 'pwsh', arguments: '{"command":"echo intended"}' }])
+  })
 })

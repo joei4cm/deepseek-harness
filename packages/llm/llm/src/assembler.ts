@@ -128,13 +128,21 @@ export class BlockAssembler {
   }
 
   /**
-   * The one shared keep/drop decision over all seen blocks: max-token
-   * truncation drops tool calls that cannot be executed safely. Emitted blocks
-   * and replay metadata both derive from this result, so they cannot disagree.
+   * The one shared keep/drop decision over all seen blocks: tool calls that
+   * cannot be executed safely are dropped — max-token truncation, and an
+   * explicit `stop` finish, which means the provider ended the response
+   * without tool calls even when a broken stream carried stray tool-call
+   * deltas before its terminal chunk. A stream with no finish chunk keeps its
+   * blocks: the default `stop` finish is not evidence that the provider
+   * declined tool use. Emitted blocks and replay metadata both derive from
+   * this result, so they cannot disagree.
    */
   private assembled(): { blocks: ContentBlock[]; replay: ReplayEnvelope | undefined } {
     const all = this.order.map(index => this.assemble(this.mustGet(index), index))
-    const kept = this.finish.kind === 'max-tokens'
+    const finish = this.finish
+    const dropToolCalls = finish.kind === 'max-tokens'
+      || (this._finish !== undefined && finish.kind === 'stop')
+    const kept = dropToolCalls
       ? all.map(block => block.type !== 'tool-call')
       : undefined
     const blocks = kept === undefined ? all : all.filter((_, position) => kept[position])
@@ -151,9 +159,10 @@ export class BlockAssembler {
 
   /**
    * Assemble all blocks seen so far, in stream order.
-   * @returns one block per seen index, except that max-token truncation drops
-   *   tool calls that cannot be executed safely; an open block assembles from
-   *   its accumulated deltas (an unknown block type never closed by `block-end` throws).
+   * @returns one block per seen index, except that tool calls a finish reason
+   *   cannot execute safely are dropped (max-token truncation, or an explicit
+   *   `stop` finish); an open block assembles from its accumulated deltas (an
+   *   unknown block type never closed by `block-end` throws).
    */
   blocks(): ContentBlock[] {
     return this.assembled().blocks
