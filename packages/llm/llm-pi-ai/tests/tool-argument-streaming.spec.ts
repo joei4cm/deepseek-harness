@@ -129,4 +129,22 @@ describe('streamed tool-call arguments (patched pi-ai)', () => {
     expect(partials.every(partial => JSON.stringify(partial) === '{}')).toBe(true)
     expect(final).toEqual(args)
   })
+
+  it('openai-responses keeps streamed arguments when function_call_arguments.done omits them', async () => {
+    const item = { type: 'function_call', call_id: 'call_1', id: 'fc_1', name: 'read' }
+    const server = await mockServer([{ events: [
+      '{"type":"response.created","response":{"id":"resp_1","object":"response","status":"in_progress","output":[]}}',
+      JSON.stringify({ type: 'response.output_item.added', output_index: 0, item }),
+      JSON.stringify({ type: 'response.function_call_arguments.delta', output_index: 0, item_id: 'fc_1', delta: '{"file_path": ' }),
+      JSON.stringify({ type: 'response.function_call_arguments.delta', output_index: 0, item_id: 'fc_1', delta: '"notes.txt"}' }),
+      JSON.stringify({ type: 'response.function_call_arguments.done', output_index: 0, item_id: 'fc_1' }),
+      JSON.stringify({ type: 'response.output_item.done', output_index: 0, item: { ...item, status: 'completed' } }),
+      JSON.stringify({ type: 'response.completed', response: {
+        id: 'resp_1', status: 'completed', output: [], usage: { input_tokens: 3, output_tokens: 1, total_tokens: 4 },
+      } }),
+    ] }])
+    const events = streamResponses(model('openai-responses', server.url), context, { apiKey: 'local-mock-key' })
+    const { final } = await collect(events)
+    expect(final).toEqual({ file_path: 'notes.txt' })
+  })
 })

@@ -77,7 +77,7 @@ diff --git a/dist/api/openai-responses-shared.js b/dist/api/openai-responses-sha
 index af5f042..b9f00fb 100644
 --- a/dist/api/openai-responses-shared.js
 +++ b/dist/api/openai-responses-shared.js
-@@ -561,7 +561,6 @@ export async function processResponsesStream(openaiStream, output, stream, model
+@@ -561,19 +561,20 @@ export async function processResponsesStream(openaiStream, output, stream, model
              if (!slot || slot.block.partialJson === undefined)
                  continue;
              slot.block.partialJson += event.delta;
@@ -85,6 +85,20 @@ index af5f042..b9f00fb 100644
              pushToolCallDelta(slot, event.delta);
          }
          else if (event.type === "response.function_call_arguments.done") {
+             const slot = getSlot(event.output_index, "toolCall");
+             if (!slot || slot.block.partialJson === undefined)
+                 continue;
++            if (typeof event.arguments !== "string")
++                continue;
+             const previousPartialJson = slot.block.partialJson;
+             slot.block.partialJson = event.arguments;
+             slot.block.arguments = parseStreamingJson(slot.block.partialJson);
+             if (event.arguments.startsWith(previousPartialJson)) {
+                 const delta = event.arguments.slice(previousPartialJson.length);
+                 if (delta.length > 0)
+                     pushToolCallDelta(slot, delta);
+             }
+         }
 diff --git a/dist/api/pi-messages.js b/dist/api/pi-messages.js
 index 7da1c45..296d131 100644
 --- a/dist/api/pi-messages.js
