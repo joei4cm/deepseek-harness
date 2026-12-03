@@ -132,3 +132,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `122-compaction-empty-summarizer-retry.md` | `fix/compaction-empty-summarizer-retry` | upstream `master` `841f76d3c5` | `#14742` |
 | `123-edit-mixed-line-endings.md` | `fix/edit-mixed-line-endings` | upstream `master` `841f76d3c5` | `#14793` |
 | `124-gemini-prefixed-model-id.md` | `fix/gemini-prefixed-model-id` | upstream `master` `841f76d3c5` | `#14823` |
+| `125-todo-panel-idle-unfinished.md` | `fix/todo-panel-idle-unfinished` | upstream `master` `841f76d3c5` | `#14827` |
