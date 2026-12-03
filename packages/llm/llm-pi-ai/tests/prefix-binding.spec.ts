@@ -119,6 +119,22 @@ describe('Anthropic thinking prefix binding', () => {
     expect(wire(server.requests[4])).not.toContain('"signature":"third"')
   })
 
+  it('preserves lone surrogates in signed thinking during replay', async () => {
+    const signedText = 'left\ud83dright'
+    const { server, run } = await setup('anthropic-messages', [
+      { events: response('surrogate', [
+        { type: 'thinking', thinking: signedText, signature: 'signed-surrogate' },
+        { type: 'text', text: 'reply' },
+      ]) },
+      { events: frames('follow-up', false) },
+    ])
+    const first = await run([user('Start.')])
+
+    await run([user('Start.'), first, user('Continue.')])
+
+    expect(wire(server.requests[1])).toContain(JSON.stringify({ type: 'thinking', thinking: signedText, signature: 'signed-surrogate' }))
+  })
+
   it('treats a changed system prompt as a changed prefix', async () => {
     const { server, run } = await setup('anthropic-messages', [{ events: frames('first', true) }, { events: frames('second', false) }])
     const first = await run([user('Look up the value.')])

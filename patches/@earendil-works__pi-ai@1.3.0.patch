@@ -10,6 +10,13 @@ index befb18b..7b7da85 100644
                              stream.push({
                                  type: "toolcall_delta",
                                  contentIndex: index,
+@@ -1163,5 +1162,5 @@ export function convertMessages(transformedMessages, isOAuthToken, cacheControl,
+                         blocks.push({
+                             type: "thinking",
+-                            thinking: sanitizeSurrogates(block.thinking),
++                            thinking: block.thinking,
+                             signature: thinkingSignature,
+                         });
 diff --git a/dist/api/bedrock-converse-stream.js b/dist/api/bedrock-converse-stream.js
 index 6ec62d0..abe5eee 100644
 --- a/dist/api/bedrock-converse-stream.js
