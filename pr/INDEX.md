@@ -130,3 +130,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `120-queued-submission-retirement.md` | `fix/queued-submission-retirement` | upstream `master` `841f76d3c5` | `#14738` |
 | `121-continuation-interrupted-turn.md` | `fix/continuation-interrupted-turn` | upstream `master` `841f76d3c5` | `#14751` |
 | `122-compaction-empty-summarizer-retry.md` | `fix/compaction-empty-summarizer-retry` | upstream `master` `841f76d3c5` | `#14742` |
+| `123-edit-mixed-line-endings.md` | `fix/edit-mixed-line-endings` | upstream `master` `841f76d3c5` | `#14793` |
