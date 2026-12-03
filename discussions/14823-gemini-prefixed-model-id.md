@@ -1,4 +1,4 @@
-<!-- Status: draft, not published. Target: Discussion #14823. Check for new comments before any authorized publication. -->
+<!-- Status: claim and bilingual reply published on 2026-12-04. Target: Discussion #14823. -->
 
 # 认领草稿（未发布）
 
