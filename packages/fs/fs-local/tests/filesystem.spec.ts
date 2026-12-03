@@ -767,6 +767,13 @@ describe('editText', () => {
     expect(await readFile(join(dir, 'a.txt'), 'utf8')).toBe('a\r\nNEW\r\nb\r\n')
   })
 
+  it('preserves each untouched line ending in a mixed-ending file', async () => {
+    await writeFile(join(dir, 'mixed.txt'), 'alpha\r\nbeta\ngamma\ndelta\r\n')
+    const target = await fs.resolve('mixed.txt')
+    await fs.editText(target, { oldString: 'beta', newString: 'BETA', replaceAll: false })
+    expect(await readFile(join(dir, 'mixed.txt'), 'utf8')).toBe('alpha\r\nBETA\ngamma\ndelta\r\n')
+  })
+
   it('checks the stale version BEFORE literal matching', async () => {
     await writeFile(join(dir, 'a.txt'), 'hello world')
     const target = await fs.resolve('a.txt')

@@ -12,6 +12,8 @@ import type { BigIntStats, Dirent, Stats } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { TextDecoder, promisify } from 'node:util'
 import { homedir } from 'node:os'
+import { diffArrays } from 'diff'
+import type { ChangeObject } from 'diff'
 import { FsError, type FsTargetKey, type FsVersion, fsErrorFromErrno } from '@deepseek-ai/dsh-fs'
 import { copyFileDaclWin32, replaceFileWin32 } from './win32.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -713,6 +715,22 @@ export async function removeFile(absolutePath: string, displayPath: string, inte
 /** Line ending style detected before LF normalization. */
 export type LineEndings = 'LF' | 'CRLF'
 
+/** Original terminator of one line: `'\n'`, `'\r\n'`, or `''` for an unterminated last line. */
+export type LineBreak = '\n' | '\r\n' | ''
+
+/**
+ * File text read for editing: LF-normalized content plus the original per-line
+ * terminators needed to write back without disturbing untouched lines.
+ */
+export interface EditSource {
+  /** LF-normalized file content — the literal-match and patch basis. */
+  content: string
+  /** Dominant original style, applied to inserted lines with no preserved neighbor. */
+  lineEndings: LineEndings
+  /** Original terminator of each line of {@link EditSource.content}, in order. */
+  lineBreaks: readonly LineBreak[]
+}
+
 /**
  * Collapse CRLF to LF — the canonical in-memory form every edit/diff basis
  * uses. Lone `\r` bytes (not followed by `\n`) are left untouched.
@@ -721,25 +739,6 @@ export type LineEndings = 'LF' | 'CRLF'
  */
 function normalizeLineEndings(content: string): string {
   return content.replaceAll('\r\n', '\n')
-}
-
-function detectLineEndings(raw: string): LineEndings {
-  const sample = raw.slice(0, 4096)
-  const crlfCount = sample.split('\r\n').length - 1
-  const lfCount = sample.split('\n').length - 1 - crlfCount
-  return crlfCount > lfCount ? 'CRLF' : 'LF'
-}
-
-/**
- * Convert LF-normalized content back to the line-ending style detected at read
- * time, for write-back. `LF` returns the content unchanged; `CRLF` re-normalizes
- * first so an already-CRLF sequence is never doubled to `\r\r\n`.
- * @param content - the LF-normalized (edited) text.
- * @param lineEndings - the original file's style, as detected by {@link readForEdit}.
- * @returns the text in the original file's line-ending style.
- */
-function restoreLineEndings(content: string, lineEndings: LineEndings): string {
-  return lineEndings === 'LF' ? content : normalizeLineEndings(content).split('\n').join('\r\n')
 }
 
 function countOccurrences(content: string, needle: string): number {
@@ -755,23 +754,170 @@ function countOccurrences(content: string, needle: string): number {
 
 /**
  * Read and decode a file for editing: rejects binaries, returns LF-normalized
- * content plus the original line-ending style for write-back.
+ * content plus each line's original terminator for write-back.
  * @param absolutePath - the file to read (typically a target key).
  * @param displayPath - the caller-facing path used in error messages.
  * @param signal - aborts the read (`FS_ABORTED`).
- * @returns the LF-normalized content and the detected style to restore on write-back.
+ * @returns the LF-normalized content, the dominant original style for inserted
+ * lines, and the per-line terminators to restore on write-back.
  */
 export async function readForEdit(
   absolutePath: string,
   displayPath: string,
   signal?: AbortSignal,
-): Promise<{ content: string; lineEndings: LineEndings }> {
+): Promise<EditSource> {
   throwIfAborted(signal, 'edit')
   const buffer = await readFileAbortable(absolutePath, displayPath, 'edit', signal)
   throwIfAborted(signal, 'edit')
   if (buffer.includes(0)) throw new FsError(`cannot edit "${displayPath}": binary file`, 'FS_NOT_TEXT')
   const raw = decodeUtf8(buffer, 'edit', displayPath)
-  return { content: normalizeLineEndings(raw), lineEndings: detectLineEndings(raw) }
+  // Every segment but an unterminated last line was followed by `'\n'` in raw;
+  // a trailing `'\r'` on that segment made the pair a CRLF. This mirrors
+  // `normalizeLineEndings`, which removes exactly one `'\r'` before each `'\n'`.
+  const segments = raw.split('\n')
+  const terminated = raw.endsWith('\n')
+  const lineSegments = terminated ? segments.slice(0, -1) : segments
+  const lineBreaks: LineBreak[] = []
+  let crlf = 0
+  let lf = 0
+  for (const [index, segment] of lineSegments.entries()) {
+    if (index === lineSegments.length - 1 && !terminated) {
+      lineBreaks.push('')
+    } else if (segment.endsWith('\r')) {
+      lineBreaks.push('\r\n')
+      crlf += 1
+    } else {
+      lineBreaks.push('\n')
+      lf += 1
+    }
+  }
+  return { content: normalizeLineEndings(raw), lineEndings: crlf > lf ? 'CRLF' : 'LF', lineBreaks }
+}
+
+/**
+ * Wall-clock bound for the line alignment in {@link restoreLineEndings}. An edit
+ * whose distance exceeds it degrades to positional pairing inside the changed
+ * middle instead of stalling the write.
+ */
+const LINE_ENDING_DIFF_TIMEOUT_MS = 250
+
+/** Real lines of LF-normalized text; only the last line can lack a terminator. */
+interface SplitEditLines {
+  lines: string[]
+  /** Whether the final line keeps its `'\n'`; every earlier line is terminated. */
+  trailingNewline: boolean
+}
+
+function splitEditLines(text: string): SplitEditLines {
+  const segments = text.split('\n')
+  const trailingNewline = text.endsWith('\n')
+  return { lines: trailingNewline ? segments.slice(0, -1) : segments, trailingNewline }
+}
+
+/**
+ * Convert LF-normalized edited content back to the file's original per-line
+ * terminators. Lines the edit left unchanged keep their exact original ending;
+ * a line inside a changed region inherits the ending of the line it replaces,
+ * then the previously emitted line's, then the file's dominant style — so a
+ * mixed-ending file keeps every untouched byte while inserted lines adopt the
+ * surrounding style. Uniform-ending files behave exactly as a global restore.
+ * @param source - the {@link readForEdit} result for the file being written.
+ * @param content - the LF-normalized edited text.
+ * @param diffOptions - alignment bounds forwarded to `diffArrays`; tests use
+ *   them to exercise the degraded path.
+ * @returns the text with the original line endings restored.
+ */
+function restoreLineEndings(
+  source: EditSource,
+  content: string,
+  diffOptions?: { timeout?: number; maxEditLength?: number },
+): string {
+  const before = splitEditLines(source.content)
+  const after = splitEditLines(content)
+  const afterCount = after.lines.length
+  const afterTerminated = (index: number): boolean =>
+    index < afterCount - 1 || after.trailingNewline
+
+  // Peel the unchanged head and tail so the alignment searches only the edited middle.
+  let prefix = 0
+  const prefixLimit = Math.min(before.lines.length, afterCount)
+  while (prefix < prefixLimit && before.lines[prefix] === after.lines[prefix]) prefix += 1
+  let suffix = 0
+  const suffixLimit = Math.min(before.lines.length - prefix, afterCount - prefix)
+  while (suffix < suffixLimit
+    && before.lines[before.lines.length - 1 - suffix] === after.lines[afterCount - 1 - suffix]) suffix += 1
+
+  const midBefore = before.lines.slice(prefix, before.lines.length - suffix)
+  const midAfter = after.lines.slice(prefix, afterCount - suffix)
+  const parts: ChangeObject<string[]>[] = [
+    { value: before.lines.slice(0, prefix), added: false, removed: false, count: prefix },
+    ...(midBefore.length === 0 && midAfter.length === 0 ? [] : diffArrays(midBefore, midAfter, {
+      timeout: LINE_ENDING_DIFF_TIMEOUT_MS,
+      ...diffOptions,
+    }) ?? [
+      { value: midBefore, added: false, removed: true, count: midBefore.length },
+      { value: midAfter, added: true, removed: false, count: midAfter.length },
+    ]),
+    { value: before.lines.slice(before.lines.length - suffix), added: false, removed: false, count: suffix },
+  ]
+
+  const out: string[] = []
+  let lastStyle: '\n' | '\r\n' = source.lineEndings === 'CRLF' ? '\r\n' : '\n'
+  let pendingRemoved: LineBreak[] = []
+  let pendingAdded: { text: string; terminated: boolean }[] = []
+
+  const emit = (text: string, terminated: boolean, style: '\n' | '\r\n'): void => {
+    out.push(text)
+    if (terminated) {
+      out.push(style)
+      lastStyle = style
+    }
+  }
+
+  // A change block pairs each inserted line with the removed line at the same
+  // position; surplus insertions continue the previous inserted line's style.
+  const flush = (): void => {
+    const removed = pendingRemoved
+    const added = pendingAdded
+    pendingRemoved = []
+    pendingAdded = []
+    let blockStyle: '\n' | '\r\n' | undefined
+    for (const [index, item] of added.entries()) {
+      const replaced = index < removed.length ? removed[index] : undefined
+      const style = (replaced === '\n' || replaced === '\r\n' ? replaced : undefined) ?? blockStyle ?? lastStyle
+      blockStyle = style
+      emit(item.text, item.terminated, style)
+    }
+  }
+
+  let beforeIndex = 0
+  let afterIndex = 0
+  for (const part of parts) {
+    if (part.added) {
+      for (const text of part.value) {
+        pendingAdded.push({ text, terminated: afterTerminated(afterIndex) })
+        afterIndex += 1
+      }
+    } else if (part.removed) {
+      for (let index = 0; index < part.value.length; index += 1) {
+        /* v8 ignore next -- lineBreaks has one entry per before-content line by construction */
+        pendingRemoved.push(source.lineBreaks[beforeIndex + index] ?? '')
+      }
+      beforeIndex += part.value.length
+    } else {
+      flush()
+      for (const text of part.value) {
+        /* v8 ignore next -- lineBreaks has one entry per before-content line by construction */
+        const original = source.lineBreaks[beforeIndex] ?? ''
+        const style = original === '\n' || original === '\r\n' ? original : lastStyle
+        emit(text, afterTerminated(afterIndex), style)
+        beforeIndex += 1
+        afterIndex += 1
+      }
+    }
+  }
+  flush()
+  return out.join('')
 }
 
 /**

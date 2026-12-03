@@ -971,8 +971,83 @@ describe('readForEdit + restoreLineEndings', () => {
     await writeFile(file, 'one\r\ntwo\r\n')
     const original = await readForEdit(file, file)
     expect(original.lineEndings).toBe('CRLF')
+    expect(original.lineBreaks).toEqual(['\r\n', '\r\n'])
     const edited = applyLiteralEdit(original.content, 'two', 'TWO', false, file)
-    expect(restoreLineEndings(edited.content, original.lineEndings)).toBe('one\r\nTWO\r\n')
+    expect(restoreLineEndings(original, edited.content)).toBe('one\r\nTWO\r\n')
+  })
+
+  it('keeps every untouched line ending in a mixed-ending file', async () => {
+    const file = join(dir, 'mixed.txt')
+    await writeFile(file, 'alpha\r\nbeta\ngamma\ndelta\r\n')
+    const original = await readForEdit(file, file)
+    expect(original.lineEndings).toBe('LF')
+    expect(original.lineBreaks).toEqual(['\r\n', '\n', '\n', '\r\n'])
+    const edited = applyLiteralEdit(original.content, 'beta', 'BETA', false, file)
+    expect(restoreLineEndings(original, edited.content)).toBe('alpha\r\nBETA\ngamma\ndelta\r\n')
+  })
+
+  it('keeps the minority LF ending on an edited line of a CRLF-dominant file', async () => {
+    const file = join(dir, 'mixed2.txt')
+    await writeFile(file, 'a\r\nb\r\nc\nd\r\n')
+    const original = await readForEdit(file, file)
+    expect(original.lineEndings).toBe('CRLF')
+    const edited = applyLiteralEdit(original.content, 'c', 'C', false, file)
+    expect(restoreLineEndings(original, edited.content)).toBe('a\r\nb\r\nC\nd\r\n')
+  })
+
+  it('gives an inserted line the surrounding style in a uniform file', async () => {
+    const file = join(dir, 'crlf2.txt')
+    await writeFile(file, 'a\r\nb\r\n')
+    const original = await readForEdit(file, file)
+    const edited = applyLiteralEdit(original.content, 'a\nb', 'a\nx\nb', false, file)
+    expect(restoreLineEndings(original, edited.content)).toBe('a\r\nx\r\nb\r\n')
+  })
+
+  it('preserves per-region endings across a replaceAll edit', async () => {
+    const file = join(dir, 'mixed3.txt')
+    await writeFile(file, 'one\r\ndup\nmid\ndup\r\nend\n')
+    const original = await readForEdit(file, file)
+    const edited = applyLiteralEdit(original.content, 'dup', 'DUP', true, file)
+    expect(restoreLineEndings(original, edited.content)).toBe('one\r\nDUP\nmid\nDUP\r\nend\n')
+  })
+
+  it('preserves a missing trailing newline and honors one the edit adds', async () => {
+    const file = join(dir, 'notrail.txt')
+    await writeFile(file, 'a\nb')
+    const original = await readForEdit(file, file)
+    expect(original.lineBreaks).toEqual(['\n', ''])
+    const edited = applyLiteralEdit(original.content, 'a', 'A', false, file)
+    expect(restoreLineEndings(original, edited.content)).toBe('A\nb')
+    const grown = applyLiteralEdit(original.content, 'b', 'b\n', false, file)
+    expect(restoreLineEndings(original, grown.content)).toBe('a\nb\n')
+  })
+
+  it('keeps lone carriage returns inside line text', async () => {
+    const file = join(dir, 'lonecr.txt')
+    await writeFile(file, 'a\rb\r\nc\n')
+    const original = await readForEdit(file, file)
+    expect(original.content).toBe('a\rb\nc\n')
+    expect(original.lineBreaks).toEqual(['\r\n', '\n'])
+    const edited = applyLiteralEdit(original.content, 'c', 'C', false, file)
+    expect(restoreLineEndings(original, edited.content)).toBe('a\rb\r\nC\n')
+  })
+
+  it('restores endings positionally when the line alignment gives up', async () => {
+    const source = {
+      content: 'a\nb\nc\n',
+      lineEndings: 'CRLF' as const,
+      lineBreaks: ['\r\n', '\n', '\r\n'] as const,
+    }
+    // maxEditLength 0 makes diffArrays return undefined, exercising the fallback.
+    expect(restoreLineEndings(source, 'x\ny\nz\n', { maxEditLength: 0 })).toBe('x\r\ny\nz\r\n')
+  })
+
+  it('handles an empty file', async () => {
+    const file = join(dir, 'empty.txt')
+    await writeFile(file, '')
+    const original = await readForEdit(file, file)
+    expect(original.lineBreaks).toEqual([''])
+    expect(restoreLineEndings(original, 'x')).toBe('x')
   })
 
   it('rejects a binary file and invalid UTF-8', async () => {
