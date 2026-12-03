@@ -134,3 +134,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `124-gemini-prefixed-model-id.md` | `fix/gemini-prefixed-model-id` | upstream `master` `841f76d3c5` | `#14823` |
 | `125-todo-panel-idle-unfinished.md` | `fix/todo-panel-idle-unfinished` | upstream `master` `841f76d3c5` | `#14827` |
 | `126-openai-completions-stray-tool-calls.md` | `fix/openai-completions-stray-tool-calls` | upstream `master` `841f76d3c5` | `#14810` |
+| `127-responses-arguments-done-missing.md` | `fix/responses-arguments-done-missing` | upstream `master` `841f76d3c5` | `#14807` |
