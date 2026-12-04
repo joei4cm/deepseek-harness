@@ -1,0 +1,28 @@
+diff --git a/core/streaming.js b/core/streaming.js
+--- a/core/streaming.js
++++ b/core/streaming.js
+@@ -98,6 +98,10 @@
+             };
+             try {
+                 for await (const sse of messages) {
++                    // Empty-data SSE frames are keepalives, not JSON payloads.
++                    if (sse.data === '') {
++                        continue;
++                    }
+                     if (sse.data === '[DONE]') {
+                         receivedCompletionSentinel = true;
+                         break;
+diff --git a/core/streaming.mjs b/core/streaming.mjs
+--- a/core/streaming.mjs
++++ b/core/streaming.mjs
+@@ -94,6 +94,10 @@
+             };
+             try {
+                 for await (const sse of messages) {
++                    // Empty-data SSE frames are keepalives, not JSON payloads.
++                    if (sse.data === '') {
++                        continue;
++                    }
+                     if (sse.data === '[DONE]') {
+                         receivedCompletionSentinel = true;
+                         break;

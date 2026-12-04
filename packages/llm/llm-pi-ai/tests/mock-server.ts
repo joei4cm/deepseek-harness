@@ -61,8 +61,8 @@ export const anthropicTextEvents = [
 /** Local provider stand-in: replays scripted behaviors per request. */
 export async function mockServer(script: {
   status?: number
-  /** SSE frames: a string is sent as `data:` alone; a pair also names the frame's `event:`. */
-  events?: (string | { event: string; data: string })[]
+  /** SSE frames: a string is sent as `data:` alone; a pair also names the frame's `event:`; `raw` is written verbatim. */
+  events?: (string | { event: string; data: string } | { raw: string })[]
   body?: string
   delayMs?: number
   /** Keep the SSE response open after its scripted events until the client disconnects. */
@@ -112,7 +112,11 @@ export async function mockServer(script: {
           if (!behavior.holdOpen) response.end()
           return
         }
-        response.write(typeof event === 'string' ? `data: ${event}\n\n` : `event: ${event.event}\ndata: ${event.data}\n\n`)
+        response.write(typeof event === 'string'
+          ? `data: ${event}\n\n`
+          : 'raw' in event
+            ? event.raw
+            : `event: ${event.event}\ndata: ${event.data}\n\n`)
         if (behavior.delayMs === undefined) writeNext()
         else timer = setTimeout(writeNext, behavior.delayMs)
       }

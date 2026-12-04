@@ -166,6 +166,38 @@ function profileOptions(
   }
 }
 
+/** Whether pi-ai's selected API accepts the fetch option used for stream activity. */
+function supportsFetchOption(api: string): boolean {
+  return api === 'anthropic-messages'
+    || api === 'azure-openai-responses'
+    || api === 'mistral-conversations'
+    || api === 'openai-codex-responses'
+    || api === 'openai-completions'
+    || api === 'openai-responses'
+    || api === 'pi-messages'
+}
+
+/** Wrap fetch so every response-body byte counts as provider stream activity. */
+function fetchWithStreamActivity(pulse: () => void): typeof globalThis.fetch {
+  return async (input, init) => {
+    const response = await globalThis.fetch(input, init)
+    if (response.body === null || !response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
+      return response
+    }
+    const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        pulse()
+        controller.enqueue(chunk)
+      },
+    }))
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    })
+  }
+}
+
 /**
  * The profile default this exact model can actually take, for DESCRIBING it.
  * A configured level the model does not support yields none rather than
@@ -476,6 +508,7 @@ export class PiAiAdapter extends LlmAdapter {
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
         signal: watchdog.signal,
+        ...supportsFetchOption(model.api) ? { fetch: fetchWithStreamActivity(() => watchdog.pulse()) } : {},
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
       })
       const iterator = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest)[Symbol.asyncIterator]()
