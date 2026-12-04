@@ -16,7 +16,7 @@
 - `packages/llm/llm-pi-ai/tests/prefix-binding.spec.ts`：11/11 通过。
 - `packages/llm/llm-pi-ai`：25 个文件、535 项测试全部通过。首次整包运行有一个既有 adapter 用例短暂失败；该用例单独重跑通过，整包重跑也全部通过。
 - `pnpm run test:docs`：21/21 门禁通过；双语 README 配对 sidecar 已重录。
-- `pnpm run build`：待完成后补充结果。
+- `pnpm run build`：10/10 门禁通过。
 
 分支：https://github.com/joei4cm/deepseek-harness/tree/fix/anthropic-signed-thinking-surrogates
 
@@ -32,6 +32,6 @@ We implemented the fix on fork branch `fix/anthropic-signed-thinking-surrogates`
 - `packages/llm/llm-pi-ai/tests/prefix-binding.spec.ts`: 11/11 pass.
 - `packages/llm/llm-pi-ai`: all 535 tests across 25 files pass. The first package run had one transient failure in an existing adapter case; it passed alone, and the full package rerun passed.
 - `pnpm run test:docs`: 21/21 gates pass; the bilingual README pairing sidecar was re-recorded.
-- `pnpm run build`: result to be added after completion.
+- `pnpm run build`: all 10 gates pass.
 
 Branch: https://github.com/joei4cm/deepseek-harness/tree/fix/anthropic-signed-thinking-surrogates
