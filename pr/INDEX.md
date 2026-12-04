@@ -139,3 +139,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `129-anthropic-signed-thinking-surrogates.md` | `fix/anthropic-signed-thinking-surrogates` | upstream `master` `841f76d3c5` | `#14826` |
 | `130-google-invalid-key-auth.md` | `fix/pi-ai-google-invalid-key-auth` | upstream `master` `841f76d3c5` | `#14824` |
 | `131-gemini-parallel-tool-result-images.md` | `fix/gemini-parallel-tool-result-images` | upstream `master` `841f76d3c5` | `#14820` |
+| `132-sse-keepalive-frames.md` | `fix/sse-keepalive-frames` | upstream `master` `841f76d3c5` | `#14866` |
