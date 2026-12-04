@@ -138,3 +138,4 @@ The `discussions/` directory holds reply drafts for upstream Discussions, ready 
 | `128-responses-incomplete-missing-status.md` | `fix/responses-incomplete-missing-status` | upstream `master` `841f76d3c5` | `#14814` |
 | `129-anthropic-signed-thinking-surrogates.md` | `fix/anthropic-signed-thinking-surrogates` | upstream `master` `841f76d3c5` | `#14826` |
 | `130-google-invalid-key-auth.md` | `fix/pi-ai-google-invalid-key-auth` | upstream `master` `841f76d3c5` | `#14824` |
+| `131-gemini-parallel-tool-result-images.md` | `fix/gemini-parallel-tool-result-images` | upstream `master` `841f76d3c5` | `#14820` |
