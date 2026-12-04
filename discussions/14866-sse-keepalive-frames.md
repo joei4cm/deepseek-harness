@@ -1,10 +1,10 @@
-<!-- Status: claim and bilingual reply unpublished. Target: Discussion #14866. -->
+<!-- Status: claim and bilingual reply published 2026-12-04. Target: Discussion #14866. Claim: discussioncomment-20127834. Replies: discussioncomment-20127843, discussioncomment-20127852. Links: https://github.com/deepseek-ai/deepseek-harness/discussions/14866#discussioncomment-20127834 ; https://github.com/deepseek-ai/deepseek-harness/discussions/14866#discussioncomment-20127843 ; https://github.com/deepseek-ai/deepseek-harness/discussions/14866#discussioncomment-20127852 -->
 
-# 认领草稿（未发布）
+# 认领（已发布）
 
 我们接手。
 
-# 中文回复草稿（未发布）
+# 中文回复（已发布）
 
 感谢报告。已复现两个问题：SSE 注释保活不会生成模型事件，因此原来的空闲计时器仍会超时；仅含 event 的帧则会让 OpenAI SDK 尝试解析空 JSON。
 
@@ -14,7 +14,7 @@
 
 分支：https://github.com/joei4cm/deepseek-harness/tree/fix/sse-keepalive-frames
 
-# English reply draft (unpublished)
+# English reply (published)
 
 Thank you for the report. Both failures were reproduced: SSE comment keepalives do not produce model events, so the idle timer previously expired; event-only frames caused the OpenAI SDK to parse empty JSON.
 
