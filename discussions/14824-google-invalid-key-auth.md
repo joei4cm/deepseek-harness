@@ -1,4 +1,4 @@
-<!-- Status: claim and bilingual reply unpublished. Target: Discussion #14824. -->
+<!-- Status: claim and bilingual reply published on 2026-12-04. Target: Discussion #14824. -->
 
 # 认领草稿（未发布）
 
