@@ -85,6 +85,33 @@ index af5f042..b9f00fb 100644
              pushToolCallDelta(slot, event.delta);
          }
          else if (event.type === "response.function_call_arguments.done") {
+diff --git a/dist/api/google-shared.js b/dist/api/google-shared.js
+--- a/dist/api/google-shared.js
++++ b/dist/api/google-shared.js
+@@ -156,3 +156,8 @@ export function convertMessages(model, context) {
+     const transformedMessages = transformMessages(conversation, model, normalizeToolCallId);
++    const pendingToolResultImages = [];
+     for (const msg of transformedMessages) {
++        if (msg.role !== "toolResult" && pendingToolResultImages.length > 0) {
++            contents.push(...pendingToolResultImages);
++            pendingToolResultImages.length = 0;
++        }
+         if (msg.role === "user") {
+@@ -289,7 +294,7 @@ export function convertMessages(model, context) {
+             }
+             // For Gemini < 3, add images in a separate user message
+             if (hasImages && !modelSupportsMultimodalFunctionResponse) {
+-                contents.push({
++                pendingToolResultImages.push({
+                     role: "user",
+                     parts: [{ text: "Tool result image:" }, ...imageParts],
+                 });
+@@ -298,4 +303,5 @@ export function convertMessages(model, context) {
+         }
+     }
++    contents.push(...pendingToolResultImages);
+     return contents;
+ }
 diff --git a/dist/api/pi-messages.js b/dist/api/pi-messages.js
 index 7da1c45..296d131 100644
 --- a/dist/api/pi-messages.js
