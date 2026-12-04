@@ -54,6 +54,9 @@ function classifyPiAiError(message: string): BuiltinLlmFailureCode {
   // A rejected request body (gateway or provider size cap): resending the
   // same request cannot succeed, so it is invalid, not transient.
   if (/\b413\b/.test(statusSource) || /failed to buffer the request body:\s*length limit exceeded|payload too large|request body too large/i.test(message)) return 'INVALID_REQUEST'
+  // Google rejects an invalid key with HTTP 400 instead of 401. Require the
+  // effective 400 status so a gateway 5xx quoting this marker stays SERVER.
+  if (/\b400\b/.test(statusSource) && /"reason"\s*:\s*"API_KEY_INVALID"/i.test(message)) return 'AUTH'
   if (/\b400\b/.test(statusSource) || /invalid.?request/i.test(message)) return 'INVALID_REQUEST'
   if (/\b5\d\d\b/.test(statusSource)) return 'SERVER'
   if (/\btime(?:d)?\s*out\b|timeout/i.test(message)) return 'TIMEOUT'

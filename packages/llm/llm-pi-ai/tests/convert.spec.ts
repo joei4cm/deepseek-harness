@@ -941,6 +941,19 @@ describe('mapStopReason / mapUsage', () => {
   })
 
   it.each([
+    // Google's invalid-key response is HTTP 400, not 401.
+    ['a Google 400 invalid key', '400 {"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com"}]}}', 'AUTH'],
+    ['a Google 400 invalid key with padded JSON', '400 { "reason" : "API_KEY_INVALID" }', 'AUTH'],
+    ['a generic 400 request error', '400 {"error":{"message":"contents is not specified"}}', 'INVALID_REQUEST'],
+    ['a gateway 500 quoting an invalid key', '500 {"error":{"message":"upstream reason API_KEY_INVALID"}}', 'SERVER'],
+    ['a non-JSON 400 quoting an invalid key', '400 upstream mentioned API_KEY_INVALID without a structured reason', 'INVALID_REQUEST'],
+    ['an unstructured API key error', '400 {"error":{"message":"API key not valid. Please pass a valid API key."}}', 'INVALID_REQUEST'],
+  ] as const)('classifies %s by status and the structured invalid-key reason', (_label, errorMessage, code) => {
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage })))
+      .toEqual({ kind: 'error', failure: { message: errorMessage, code } })
+  })
+
+  it.each([
     // The gateway body as the Anthropic SDK renders it: the gateway's own 500 leads.
     ['a gateway 500 relaying an upstream 401', '500 {"error":{"origin":"upstream","message":"upstream returned an error response: User not found.","type":"upstream_error","code":"upstream_response_error","upstream":{"provider":"custom","status":401,"body":{"error":{"type":"<nil>","message":"User not found."},"type":"error"}}}}', 'SERVER'],
     ['a 502 quoting a non-retryable 400', '502 {"error":{"message":"upstream status 400"}}', 'SERVER'],

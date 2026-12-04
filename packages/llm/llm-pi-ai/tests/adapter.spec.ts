@@ -475,6 +475,34 @@ describe('PiAiAdapter provider routing', () => {
     expect(server.paths).toEqual(['/chat/completions'])
   })
 
+  it('classifies Google invalid-key HTTP 400 responses as AUTH', async () => {
+    const body = JSON.stringify({
+      error: {
+        code: 400,
+        message: 'API key not valid. Please pass a valid API key.',
+        status: 'INVALID_ARGUMENT',
+        details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID', domain: 'googleapis.com' }],
+      },
+    })
+    const server = await mockServer([{ status: 400, body }])
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, {
+      providers: {
+        google: { apiKeyEnv: 'PI_TEST_KEY', api: 'google-generative-ai', baseURL: server.url, models: [{ id: 'gemini-2.5-flash' }] },
+      },
+    })
+    const result = await assemble(ctx, {
+      provider: 'google',
+      model: 'gemini-2.5-flash',
+      messages: [createUserMessage({
+        content: [{ type: 'text', text: 'hi' }],
+        source: { kind: 'model', provider: 'google', model: 'gemini-2.5-flash' },
+      })],
+    })
+    expect(result.finish).toEqual({ kind: 'error', failure: { message: body, code: 'AUTH' } })
+  })
+
   it('classifies a gateway 500 that relays an upstream 401 as SERVER with the rendered message', async () => {
     vi.stubEnv('PI_TEST_KEY', 'test-key')
     // The Anthropic SDK renders the whole JSON body after the gateway's own status.
